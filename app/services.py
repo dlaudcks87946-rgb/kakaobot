@@ -233,7 +233,11 @@ async def open_voice_room(
     now: datetime | None = None,
     webhook_caller: WebhookCaller = default_webhook_caller,
 ) -> tuple[bool, str, VoiceRoomState]:
-    """MacroDroid 웹훅을 호출해 보이스룸을 개설하고 48시간 타이머를 갱신합니다."""
+    """
+    MacroDroid 웹훅을 1회 호출해 보이스룸을 개설합니다.
+    - 성공 시: 오류 상태 해제 및 다음 48시간 자동 개설 예약
+    - 실패 시: 무한 재시도를 막기 위해 자동 예약을 멈추고 수동 확인 필요(needs_manual_action=True) 상태로 전환
+    """
     ts = now or utc_now()
     state = db.get(VoiceRoomState, 1)
     if state is None:
@@ -249,10 +253,19 @@ async def open_voice_room(
             {"source": "auto" if is_auto else "manual", "by": triggered_by},
         )
 
-    state.last_opened_at = ts
-    state.last_opened_by = triggered_by
-    state.next_auto_open_at = ts + timedelta(hours=state.interval_hours)
+    state.last_trigger_ok = ok
     state.last_trigger_status = f"{format_kst(ts)} - {status_msg}"
+
+    if ok:
+        state.last_opened_at = ts
+        state.last_opened_by = triggered_by
+        state.next_auto_open_at = ts + timedelta(hours=state.interval_hours)
+        state.needs_manual_action = False
+    else:
+        # 오류 시 자동 반복 시도 차단 -> 관리자가 홈페이지에서 수동으로 다시 켤 수 있도록 대기
+        state.next_auto_open_at = None
+        state.needs_manual_action = True
+
     db.commit()
     db.refresh(state)
     return ok, status_msg, state
@@ -264,10 +277,15 @@ async def check_and_run_auto_voiceroom(
     now: datetime | None = None,
     webhook_caller: WebhookCaller = default_webhook_caller,
 ) -> bool:
-    """48시간 자동 개설 시각이 도래했는지 검사하고 필요 시 실행합니다."""
+    """48시간 자동 개설 시각이 도래했는지 검사하고 딱 1회만 실행합니다."""
     ts = now or utc_now()
     state = db.get(VoiceRoomState, 1)
-    if state is None or not state.auto_enabled or state.next_auto_open_at is None:
+    if (
+        state is None
+        or not state.auto_enabled
+        or state.needs_manual_action
+        or state.next_auto_open_at is None
+    ):
         return False
 
     next_due = ensure_utc(state.next_auto_open_at)
@@ -280,7 +298,7 @@ async def check_and_run_auto_voiceroom(
             now=ts,
             webhook_caller=webhook_caller,
         )
-        logger.info("자동 보이스룸 실행 완료: ok=%s, status=%s", ok, status_msg)
+        logger.info("자동 보이스룸 1회 실행 완료: ok=%s, status=%s", ok, status_msg)
         return True
     return False
 
@@ -435,14 +453,19 @@ def get_voiceroom_status_dict(db: Session, settings: Settings, now: datetime | N
             "next_auto_open_at": None,
             "remaining_text": "미예약",
             "last_trigger_status": "아직 실행 이력 없음",
+            "last_trigger_ok": True,
+            "needs_manual_action": False,
             "webhook_configured": bool(settings.macrodroid_webhook_url),
         }
     next_dt = ensure_utc(state.next_auto_open_at)
-    remain = (
-        format_duration(next_dt - ts)
-        if (state.auto_enabled and next_dt is not None and next_dt > ts)
-        else ("곧 실행 예정" if (state.auto_enabled and next_dt is not None) else "미예약")
-    )
+    if state.needs_manual_action:
+        remain = "⚠️ 오류 일시정지 (수동 재실행 필요)"
+    elif state.auto_enabled and next_dt is not None and next_dt > ts:
+        remain = format_duration(next_dt - ts)
+    elif state.auto_enabled and next_dt is not None:
+        remain = "곧 실행 예정"
+    else:
+        remain = "미예약"
     return {
         "auto_enabled": state.auto_enabled,
         "interval_hours": state.interval_hours,
@@ -451,6 +474,8 @@ def get_voiceroom_status_dict(db: Session, settings: Settings, now: datetime | N
         "next_auto_open_at": format_kst(state.next_auto_open_at),
         "remaining_text": remain,
         "last_trigger_status": state.last_trigger_status,
+        "last_trigger_ok": state.last_trigger_ok,
+        "needs_manual_action": state.needs_manual_action,
         "webhook_configured": bool(settings.macrodroid_webhook_url),
     }
 
@@ -760,7 +785,7 @@ async def handle_incoming_message(
                 )
             return (
                 f"⚠️ 보이스룸 개설 신호 전송 실패: {status_msg}\n"
-                f"(다음 자동 예약 시각: {next_str})"
+                f"추가 재시도를 중단했습니다. 홈페이지에서 수동으로 다시 열어 주세요."
             )
 
         if text == "/보이스룸 상태":

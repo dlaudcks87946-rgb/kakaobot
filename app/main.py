@@ -356,12 +356,14 @@ def create_app(
             else:
                 state.auto_enabled = body.auto_enabled
                 state.interval_hours = body.interval_hours
-                if body.auto_enabled:
+                if body.auto_enabled and not state.needs_manual_action:
                     base_dt = ensure_utc(state.last_opened_at) or ts
                     next_dt = base_dt + timedelta(hours=body.interval_hours)
                     if next_dt <= ts:
                         next_dt = ts + timedelta(hours=body.interval_hours)
                     state.next_auto_open_at = next_dt
+                elif not body.auto_enabled:
+                    state.next_auto_open_at = None
             db.commit()
             info = get_voiceroom_status_dict(db, cfg, now=ts)
         return {"ok": True, "voiceroom": info}

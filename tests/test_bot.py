@@ -295,3 +295,78 @@ def test_web_dashboard_auth_crud_roles_and_voiceroom(tmp_path):
         )
         assert cfg_res.status_code == 200
         assert cfg_res.json()["voiceroom"]["interval_hours"] == 48
+
+
+def test_voiceroom_auto_runs_once_and_pauses_on_error_for_manual_retry(tmp_path):
+    settings = make_settings(str(tmp_path / "bot4.db"))
+    should_succeed = {"ok": True}
+    calls: list[dict[str, str]] = []
+
+    async def dynamic_webhook(url: str, params: dict[str, str]):
+        calls.append(params)
+        if should_succeed["ok"]:
+            return True, "성공 (HTTP 200)"
+        return False, "실패 (HTTP 500)"
+
+    app = create_app(settings=settings, webhook_caller=dynamic_webhook, enable_scheduler=False)
+    SessionLocal = app.state.session_factory
+    t0 = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"password": "pw1234"}).status_code == 200
+
+        # 1) 최초 수동 개설 성공 -> 48시간 뒤 자동 개설 예약됨
+        with SessionLocal() as db:
+            asyncio.run(
+                handle_incoming_message(
+                    db, settings, "본방", "방장", "hash_boss", "/보이스룸", True, now=t0, webhook_caller=dynamic_webhook
+                )
+            )
+        assert len(calls) == 1
+
+        # 2) 48시간 뒤 자동 개설 시 오류 발생 -> 딱 1회만 실행하고 중단!
+        should_succeed["ok"] = False
+        with SessionLocal() as db:
+            fired = asyncio.run(
+                check_and_run_auto_voiceroom(
+                    db, settings, now=t0 + timedelta(hours=48, minutes=1), webhook_caller=dynamic_webhook
+                )
+            )
+            assert fired is True
+        assert len(calls) == 2
+
+        vr_err = client.get("/api/dashboard/voiceroom").json()
+        assert vr_err["needs_manual_action"] is True
+        assert vr_err["last_trigger_ok"] is False
+        assert vr_err["next_auto_open_at"] == "없음"
+
+        # 3) 이후 스케줄러가 여러 번 돌아도 절대 자동 재시도하지 않음!
+        with SessionLocal() as db:
+            assert (
+                asyncio.run(
+                    check_and_run_auto_voiceroom(
+                        db, settings, now=t0 + timedelta(hours=48, minutes=2), webhook_caller=dynamic_webhook
+                    )
+                )
+                is False
+            )
+            assert (
+                asyncio.run(
+                    check_and_run_auto_voiceroom(
+                        db, settings, now=t0 + timedelta(hours=50), webhook_caller=dynamic_webhook
+                    )
+                )
+                is False
+            )
+        assert len(calls) == 2
+
+        # 4) 관리자가 홈페이지에서 수동으로 다시 열기 -> 성공 시 오류 해제 & 다시 48시간 예약!
+        should_succeed["ok"] = True
+        retry_res = client.post("/api/dashboard/voiceroom/open")
+        assert retry_res.status_code == 200
+        assert retry_res.json()["ok"] is True
+        vr_recovered = retry_res.json()["voiceroom"]
+        assert vr_recovered["needs_manual_action"] is False
+        assert vr_recovered["last_trigger_ok"] is True
+        assert vr_recovered["next_auto_open_at"] != "없음"
+        assert len(calls) == 3

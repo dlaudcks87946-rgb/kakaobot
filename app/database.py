@@ -80,25 +80,39 @@ class VoiceRoomState(Base):
     last_opened_by: Mapped[str] = mapped_column(String(120), default="")
     next_auto_open_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_trigger_status: Mapped[str] = mapped_column(String(255), default="아직 실행 이력 없음")
+    last_trigger_ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    needs_manual_action: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 def _ensure_schema_migrations(engine) -> None:
     """기존 Railway PostgreSQL/SQLite 테이블에 새 컬럼이 없을 경우 안전하게 추가"""
     inspector = inspect(engine)
-    if not inspector.has_table("members"):
-        return
-
-    existing_cols = {col["name"] for col in inspector.get_columns("members")}
     is_postgres = engine.dialect.name == "postgresql"
     dt_type = "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"
+    bool_true = "TRUE" if is_postgres else "1"
+    bool_false = "FALSE" if is_postgres else "0"
 
     statements: list[str] = []
-    if "last_game_at" not in existing_cols:
-        statements.append(f"ALTER TABLE members ADD COLUMN last_game_at {dt_type}")
-    if "last_game_name" not in existing_cols:
-        statements.append("ALTER TABLE members ADD COLUMN last_game_name VARCHAR(120) DEFAULT '' NOT NULL")
-    if "game_count" not in existing_cols:
-        statements.append("ALTER TABLE members ADD COLUMN game_count INTEGER DEFAULT 0 NOT NULL")
+
+    if inspector.has_table("members"):
+        existing_cols = {col["name"] for col in inspector.get_columns("members")}
+        if "last_game_at" not in existing_cols:
+            statements.append(f"ALTER TABLE members ADD COLUMN last_game_at {dt_type}")
+        if "last_game_name" not in existing_cols:
+            statements.append("ALTER TABLE members ADD COLUMN last_game_name VARCHAR(120) DEFAULT '' NOT NULL")
+        if "game_count" not in existing_cols:
+            statements.append("ALTER TABLE members ADD COLUMN game_count INTEGER DEFAULT 0 NOT NULL")
+
+    if inspector.has_table("voice_room_state"):
+        vr_cols = {col["name"] for col in inspector.get_columns("voice_room_state")}
+        if "last_trigger_ok" not in vr_cols:
+            statements.append(
+                f"ALTER TABLE voice_room_state ADD COLUMN last_trigger_ok BOOLEAN DEFAULT {bool_true} NOT NULL"
+            )
+        if "needs_manual_action" not in vr_cols:
+            statements.append(
+                f"ALTER TABLE voice_room_state ADD COLUMN needs_manual_action BOOLEAN DEFAULT {bool_false} NOT NULL"
+            )
 
     if statements:
         with engine.begin() as conn:

@@ -247,6 +247,20 @@
       z-index: 100;
     }
     .empty { text-align: center; padding: 32px 12px; color: var(--muted); font-size: 14px; }
+    .alert-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.55);
+      border-radius: 14px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      color: #fecaca;
+    }
+    .alert-banner strong { color: #fca5a5; }
   </style>
 </head>
 <body>
@@ -278,6 +292,15 @@
         <button class="btn-danger" onclick="logout()">로그아웃</button>
       </div>
     </header>
+
+    <!-- 보이스룸 오류 발생 시 상단 경고 배너 -->
+    <div id="vrErrorBanner" class="alert-banner hidden">
+      <div>
+        <strong>⚠️ 보이스룸 자동 실행 오류로 추가 시도가 중단되었습니다.</strong>
+        <div id="vrErrorDetail" style="font-size:13px; margin-top:4px;"></div>
+      </div>
+      <button class="btn-kakao" onclick="triggerVoiceRoom()">🎙️ 수동으로 보이스룸 다시 열기</button>
+    </div>
 
     <!-- 요약 카드 -->
     <section class="summary-grid">
@@ -413,7 +436,7 @@
             <div class="kv-item"><span>최근 실행 결과</span><span id="vrLastStatus" style="font-size:13px;">-</span></div>
           </div>
           <div style="margin-top:18px;">
-            <button class="btn-kakao w-full" style="justify-content:center; padding:12px; font-size:15px;" onclick="triggerVoiceRoom()">
+            <button id="vrOpenBtn" class="btn-kakao w-full" style="justify-content:center; padding:12px; font-size:15px;" onclick="triggerVoiceRoom()">
               🎙️ 지금 바로 보이스룸 열기 (48시간 리셋)
             </button>
           </div>
@@ -665,8 +688,13 @@
       document.getElementById("statGames30").textContent = data.summary.total_games_30d;
       document.getElementById("statActive7").textContent = `${data.summary.active_7d_game}명`;
       document.getElementById("statInactive7").textContent = `${data.summary.inactive_7d_game}명`;
-      document.getElementById("statVrRemain").textContent = data.voiceroom.auto_enabled ? data.voiceroom.remaining_text : "자동 OFF";
-      document.getElementById("statVrNext").textContent = `다음 예정: ${data.voiceroom.next_auto_open_at}`;
+      document.getElementById("statVrRemain").textContent = data.voiceroom.needs_manual_action
+        ? "⚠️ 오류 중단"
+        : (data.voiceroom.auto_enabled ? data.voiceroom.remaining_text : "자동 OFF");
+      document.getElementById("statVrNext").textContent = data.voiceroom.needs_manual_action
+        ? "수동 재실행 필요"
+        : `다음 예정: ${data.voiceroom.next_auto_open_at}`;
+      updateVoiceRoomBanner(data.voiceroom);
 
       const tbody = document.getElementById("membersTbody");
       if (!data.members.length) {
@@ -774,8 +802,24 @@
       renderVoiceRoom(vr);
     }
 
+    function updateVoiceRoomBanner(vr) {
+      const banner = document.getElementById("vrErrorBanner");
+      const detail = document.getElementById("vrErrorDetail");
+      const openBtn = document.getElementById("vrOpenBtn");
+      if (vr.needs_manual_action) {
+        detail.textContent = `최근 상태: ${vr.last_trigger_status} (공기계 상태 확인 후 수동으로 다시 열어 주세요)`;
+        banner.classList.remove("hidden");
+        if (openBtn) openBtn.textContent = "🎙️ 수동으로 보이스룸 다시 열기 (오류 해제 & 48시간 재시작)";
+      } else {
+        banner.classList.add("hidden");
+        if (openBtn) openBtn.textContent = "🎙️ 지금 바로 보이스룸 열기 (48시간 리셋)";
+      }
+    }
+
     function renderVoiceRoom(vr) {
-      document.getElementById("vrAutoText").textContent = vr.auto_enabled ? "ON (사용 중)" : "OFF (꺼짐)";
+      document.getElementById("vrAutoText").textContent = vr.needs_manual_action
+        ? "⚠️ 오류로 일시정지 (수동 재실행 대기)"
+        : (vr.auto_enabled ? "ON (사용 중)" : "OFF (꺼짐)");
       document.getElementById("vrIntervalText").textContent = `${vr.interval_hours}시간`;
       document.getElementById("vrLastAt").textContent = vr.last_opened_at || "없음";
       document.getElementById("vrLastBy").textContent = vr.last_opened_by || "-";
@@ -785,6 +829,7 @@
       document.getElementById("vrLastStatus").textContent = vr.last_trigger_status;
       document.getElementById("vrAutoSelect").value = String(vr.auto_enabled);
       document.getElementById("vrIntervalInput").value = vr.interval_hours;
+      updateVoiceRoomBanner(vr);
     }
 
     async function triggerVoiceRoom() {
