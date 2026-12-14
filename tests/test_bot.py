@@ -267,6 +267,15 @@ def test_web_dashboard_auth_crud_roles_and_voiceroom(tmp_path):
         assert csv_res.status_code == 200
         assert "새영희" in csv_res.text
 
+        # 멤버 일괄 등록 (중복 건너뛰기 검증)
+        bulk_res = client.post(
+            "/api/dashboard/members/bulk",
+            json={"nicknames": ["새영희", "신규A", "신규B", "신규A"]},
+        )
+        assert bulk_res.status_code == 200
+        assert bulk_res.json()["added"] == 2
+        assert bulk_res.json()["skipped"] == 1
+
         # 웹에서 원클릭 부관리자 지정 -> 본방 /보이스룸 권한 즉시 적용
         assert (
             client.post(

@@ -18,6 +18,7 @@ from app.config import Settings, load_settings
 from app.database import VoiceRoomState, create_session_factory, utc_now
 from app.services import (
     WebhookCaller,
+    add_bulk_members,
     add_manual_game_record,
     add_manual_member,
     check_and_run_auto_voiceroom,
@@ -67,6 +68,10 @@ class LoginRequest(BaseModel):
 
 class ManualMemberRequest(BaseModel):
     nickname: str = Field(..., min_length=1, max_length=120)
+
+
+class BulkMembersRequest(BaseModel):
+    nicknames: list[str] = Field(..., min_length=1, max_length=500)
 
 
 class RenameMemberRequest(BaseModel):
@@ -242,6 +247,17 @@ def create_app(
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return {"ok": True, "message": msg}
+
+    @app.post("/api/dashboard/members/bulk", dependencies=[Depends(require_dashboard_auth)])
+    async def api_add_bulk_members(body: BulkMembersRequest):
+        with SessionLocal() as db:
+            added, skipped = add_bulk_members(db, cfg.recruit_room_name, body.nicknames)
+        return {
+            "ok": True,
+            "added": added,
+            "skipped": skipped,
+            "message": f"{added}명 등록 완료 (중복 {skipped}명 제외)",
+        }
 
     @app.post("/api/dashboard/members/rename", dependencies=[Depends(require_dashboard_auth)])
     async def api_rename_member(body: RenameMemberRequest):

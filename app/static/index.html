@@ -3,405 +3,761 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>오픈채팅 게임 활동 · 보이스룸 관리</title>
+  <title>HEAVEN 오픈채팅 운영 리포트</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --card-hover: #273549;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --primary: #3b82f6;
-      --primary-hover: #2563eb;
-      --success: #22c55e;
-      --warn: #f59e0b;
-      --danger: #ef4444;
+      --canvas: #eef2f7;
+      --paper: #ffffff;
+      --subtle: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
       --kakao: #fee500;
-      --kakao-text: #191919;
+      --kakao-ink: #191919;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.04);
+      --shadow-slide: 0 12px 36px rgba(15, 23, 42, 0.07);
     }
+
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Malgun Gothic", "Segoe UI", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
     }
     .hidden { display: none !important; }
-    .container { max-width: 1120px; margin: 0 auto; padding: 20px 16px 64px; }
 
-    /* Login */
+    /* ==========================================
+       Login Slide (Cover Slide 느낌)
+    ========================================== */
     .login-wrap {
       min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(37, 99, 235, 0.09), transparent 45%),
+        radial-gradient(circle at 85% 85%, rgba(254, 229, 0, 0.16), transparent 45%),
+        var(--canvas);
     }
-    .login-card {
+    .login-slide {
       width: 100%;
-      max-width: 380px;
-      background: var(--card);
+      max-width: 440px;
+      background: var(--paper);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      border-radius: 24px;
+      padding: 40px 36px;
+      box-shadow: var(--shadow-slide);
+      position: relative;
+      overflow: hidden;
     }
-    .login-card h1 { margin: 0 0 8px; font-size: 22px; }
-    .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
-
-    /* Header */
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 20px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border);
+    .login-slide::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 6px;
+      background: linear-gradient(90deg, #2563eb, #60a5fa, #fee500);
     }
-    .brand h1 { margin: 0; font-size: 21px; display: flex; align-items: center; gap: 8px; }
-    .brand .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
-    .header-actions { display: flex; gap: 8px; align-items: center; }
-
-    /* Buttons & Inputs */
-    button, .btn {
-      cursor: pointer;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      padding: 8px 14px;
-      border-radius: 10px;
-      font-size: 13px;
-      font-weight: 600;
-      transition: 0.15s;
-      text-decoration: none;
+    .login-eyebrow {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-    }
-    button:hover, .btn:hover { background: var(--card-hover); }
-    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-kakao { background: var(--kakao); border-color: var(--kakao); color: var(--kakao-text); }
-    .btn-kakao:hover { filter: brightness(0.95); }
-    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
-    .btn-danger:hover { background: rgba(239, 68, 68, 0.28); }
-    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
-
-    input, select {
-      background: #0b1220;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 9px 12px;
-      border-radius: 10px;
-      font-size: 14px;
-      outline: none;
-    }
-    input:focus, select:focus { border-color: var(--primary); }
-    .w-full { width: 100%; }
-
-    /* Summary Cards */
-    .summary-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-    .stat-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px 18px;
-    }
-    .stat-card .label { font-size: 12px; color: var(--muted); }
-    .stat-card .value { font-size: 26px; font-weight: 800; margin-top: 6px; }
-    .stat-card .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .text-success { color: var(--success); }
-    .text-warn { color: var(--warn); }
-    .text-danger { color: #f87171; }
-
-    /* Tabs */
-    .tabs {
-      display: flex;
-      gap: 8px;
-      overflow-x: auto;
-      padding-bottom: 4px;
-      margin-bottom: 18px;
-    }
-    .tab-btn {
-      white-space: nowrap;
-      padding: 10px 16px;
-      border-radius: 12px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .tab-btn.active {
-      background: var(--primary);
-      border-color: var(--primary);
-      color: #fff;
-    }
-
-    /* Panel */
-    .panel {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
-      margin-bottom: 16px;
-    }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
       margin-bottom: 14px;
     }
-    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip {
-      padding: 6px 11px;
-      border-radius: 999px;
-      font-size: 12px;
-      background: #0b1220;
-      border: 1px solid var(--border);
+    .login-slide h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .login-slide p {
+      margin: 0 0 24px;
       color: var(--muted);
+      font-size: 14px;
     }
-    .chip.active { background: rgba(59, 130, 246, 0.2); border-color: var(--primary); color: #93c5fd; }
 
-    /* Table */
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-    th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; }
-    tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
-
-    .badge {
-      display: inline-block;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
+    /* ==========================================
+       Top Presentation Deck Chrome
+    ========================================== */
+    .deck-shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px 18px 56px;
     }
-    .badge-active { background: rgba(34, 197, 94, 0.18); color: #86efac; }
-    .badge-warn { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
-    .badge-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
-    .badge-never { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
-    .badge-admin { background: rgba(250, 204, 21, 0.2); color: #fde047; }
-    .badge-subadmin { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
 
-    /* Bar chart */
-    .bar-list { display: flex; flex-direction: column; gap: 10px; }
-    .bar-row { cursor: pointer; padding: 6px 8px; border-radius: 10px; }
-    .bar-row:hover { background: rgba(255, 255, 255, 0.04); }
-    .bar-meta { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
-    .bar-track { height: 8px; background: #0b1220; border-radius: 999px; overflow: hidden; }
-    .bar-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #60a5fa); border-radius: 999px; }
-
-    /* Voice room */
-    .vr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-    .kv-list { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
-    .kv-item { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(51, 65, 85, 0.6); }
-    .kv-item span:first-child { color: var(--muted); }
-
-    /* Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.65);
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #2563eb, #1e40af);
+      color: #fff;
+      font-weight: 900;
+      font-size: 18px;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
-      z-index: 50;
+      box-shadow: 0 6px 14px rgba(37, 99, 235, 0.25);
     }
-    .modal {
-      width: 100%;
-      max-width: 440px;
-      background: var(--card);
+    .brand-title {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Slide Switcher Bar */
+    .slide-nav {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 6px;
+      background: var(--paper);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 22px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 18px;
     }
-    .modal h3 { margin: 0 0 14px; font-size: 17px; }
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
-    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-
-    /* Toast */
-    .toast {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #0f172a;
-      border: 1px solid var(--primary);
-      color: var(--text);
-      padding: 10px 18px;
-      border-radius: 12px;
+    .slide-tab {
+      flex: 1;
+      min-width: fit-content;
+      white-space: nowrap;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 16px;
+      border-radius: 11px;
       font-size: 13.5px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-      z-index: 100;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.16s ease;
     }
-    .empty { text-align: center; padding: 32px 12px; color: var(--muted); font-size: 14px; }
+    .slide-tab .num {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .slide-tab:hover {
+      background: var(--subtle);
+      color: var(--ink);
+    }
+    .slide-tab.active {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+    }
+    .slide-tab.active .num {
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+    }
+
+    /* Alert Banner */
     .alert-banner {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      background: rgba(239, 68, 68, 0.14);
-      border: 1px solid rgba(239, 68, 68, 0.55);
-      border-radius: 14px;
-      padding: 14px 18px;
+      background: var(--danger-soft);
+      border: 1px solid #fecaca;
+      border-left: 5px solid var(--danger);
+      border-radius: 16px;
+      padding: 14px 20px;
       margin-bottom: 18px;
-      color: #fecaca;
+      color: #7f1d1d;
     }
-    .alert-banner strong { color: #fca5a5; }
-    .party-card {
-      background: #0b1220;
+    .alert-banner strong { color: var(--danger); }
+
+    /* ==========================================
+       PPT Slide Sheet (메인 슬라이드 종이)
+    ========================================== */
+    .slide-sheet {
+      background: var(--paper);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 12px;
+      border-radius: 24px;
+      padding: 32px 34px;
+      box-shadow: var(--shadow-slide);
+      min-height: 540px;
+      position: relative;
     }
-    .party-card.party-active { border-color: rgba(34, 197, 94, 0.55); }
+    .slide-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 2px solid var(--subtle);
+    }
+    .slide-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--primary);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .slide-title {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+    .slide-desc {
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .slide-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Slide Footer */
+    .slide-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 18px;
+      padding: 0 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* ==========================================
+       Buttons & Inputs
+    ========================================== */
+    button, .btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--ink-2);
+      padding: 9px 14px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 700;
+      transition: all 0.14s ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+    }
+    button:hover, .btn:hover { background: var(--subtle); border-color: var(--border-strong); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn-kakao {
+      background: var(--kakao);
+      border-color: #f2d600;
+      color: var(--kakao-ink);
+    }
+    .btn-kakao:hover { filter: brightness(0.96); }
+    .btn-danger {
+      background: var(--danger-soft);
+      border-color: #fecaca;
+      color: var(--danger);
+    }
+    .btn-danger:hover { background: #fee2e2; }
+    .btn-ghost {
+      background: var(--subtle);
+      border-color: transparent;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+    input, select, textarea {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      padding: 9px 12px;
+      border-radius: 11px;
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--primary);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    .w-full { width: 100%; }
+
+    /* ==========================================
+       KPI Cards (PPT Big Number Callouts)
+    ========================================== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi-card {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: var(--primary);
+    }
+    .kpi-card.kpi-green::before { background: var(--success); }
+    .kpi-card.kpi-red::before { background: var(--danger); }
+    .kpi-card.kpi-yellow::before { background: #eab308; }
+
+    .kpi-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .kpi-value {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      margin: 6px 0 4px;
+      color: var(--ink);
+    }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .kpi-bar {
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .kpi-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #10b981, #34d399);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    /* ==========================================
+       Filters & Tables
+    ========================================== */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .chip.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .table-box {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    thead { background: var(--subtle); }
+    th {
+      padding: 12px 14px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 13px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: #f8fbff; }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .badge-active { background: var(--success-soft); color: var(--success); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-danger { background: var(--danger-soft); color: var(--danger); }
+    .badge-never { background: #f1f5f9; color: var(--muted); }
+    .badge-admin { background: #fef9c3; color: #a16207; }
+    .badge-subadmin { background: var(--primary-soft); color: var(--primary); }
+
+    /* ==========================================
+       2-Column PPT Grids & Charts
+    ========================================== */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 20px;
+    }
+    .box-card {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+    }
+    .box-card h3 {
+      margin: 0 0 14px;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    /* Bar Chart */
+    .bar-list { display: flex; flex-direction: column; gap: 12px; }
+    .bar-row {
+      cursor: pointer;
+      padding: 10px 12px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      transition: 0.14s;
+    }
+    .bar-row:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 13.5px; margin-bottom: 6px; }
+    .bar-track { height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #60a5fa); border-radius: 999px; }
+
+    /* Party Slide */
+    .companion-strip {
+      background: linear-gradient(135deg, #f8fbff, #f1f5f9);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .companion-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .companion-chip {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 13px;
+      font-size: 13px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .party-card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-left: 5px solid #94a3b8;
+      border-radius: 16px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .party-card.party-active { border-left-color: var(--success); }
     .party-head {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       gap: 10px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
-    .party-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; }
-    .party-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
-    .member-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .party-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16.5px; font-weight: 800; }
+    .party-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+    .member-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
     .pill {
       cursor: pointer;
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
       font-size: 12.5px;
-      font-weight: 600;
+      font-weight: 700;
       border: 1px solid transparent;
     }
-    .pill-cur { background: rgba(59, 130, 246, 0.2); border-color: rgba(59, 130, 246, 0.45); color: #bfdbfe; }
-    .pill-left { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; text-decoration: line-through; }
-    .pill-wait { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.4); color: #fde68a; }
+    .pill-cur { background: var(--primary-soft); border-color: #bfdbfe; color: var(--primary); }
+    .pill-left { background: var(--danger-soft); border-color: #fecaca; color: var(--danger); text-decoration: line-through; }
+    .pill-wait { background: var(--warn-soft); border-color: #fde68a; color: var(--warn); }
+
     .timeline {
-      border-top: 1px solid rgba(51, 65, 85, 0.7);
-      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      padding-top: 12px;
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      font-size: 12.5px;
-    }
-    .tl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .tl-time { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 112px; }
-    .companion-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-    .companion-chip {
-      background: #0b1220;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 12px;
+      gap: 7px;
       font-size: 13px;
+    }
+    .tl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .tl-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #94a3b8; }
+    .tl-dot.join { background: var(--success); }
+    .tl-dot.leave { background: var(--danger); }
+    .tl-dot.end { background: #eab308; }
+    .tl-dot.create { background: var(--primary); }
+    .tl-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; min-width: 110px; }
+
+    /* Voice Room Hero */
+    .vr-hero {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: #fff;
+      border-radius: 20px;
+      padding: 26px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .vr-hero .eyebrow { font-size: 12px; color: #93c5fd; font-weight: 700; letter-spacing: 0.05em; }
+    .vr-hero .big-countdown { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; margin: 6px 0 4px; }
+    .vr-hero .sub { font-size: 13px; color: #cbd5e1; }
+    .kv-list { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+    .kv-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border);
+    }
+    .kv-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .kv-item span:first-child { color: var(--muted); font-weight: 600; }
+
+    /* Modal & Toast */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 60;
+    }
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 26px;
+      box-shadow: var(--shadow-slide);
+    }
+    .modal h3 { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+    .form-group { margin-bottom: 13px; }
+    .form-group label { display: block; font-size: 12.5px; font-weight: 700; color: var(--ink-2); margin-bottom: 6px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+    .toast {
+      position: fixed;
+      bottom: 26px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--ink);
+      color: #fff;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
+      z-index: 100;
+    }
+    .empty { text-align: center; padding: 38px 14px; color: var(--muted); font-size: 14px; }
+    .text-danger { color: var(--danger); }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .two-col { grid-template-columns: 1fr; }
+      .slide-sheet { padding: 22px 18px; border-radius: 18px; }
+      .slide-title { font-size: 20px; }
+    }
+    @media (max-width: 520px) {
+      .kpi-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
 
-  <!-- 로그인 화면 -->
+  <!-- 표지 슬라이드 (로그인) -->
   <div id="loginView" class="login-wrap">
-    <div class="login-card">
-      <h1>🎮 오픈채팅 봇 관리</h1>
-      <p>관리자 비밀번호를 입력해 접속하세요.<br/>(Railway <code>ADMIN_SETUP_PASSWORD</code> 또는 <code>DASHBOARD_PASSWORD</code>)</p>
+    <div class="login-slide">
+      <div class="login-eyebrow">OPENCHAT REPORT DECK</div>
+      <h1>오픈채팅 운영 리포트</h1>
+      <p>구인방 게임 활동 · 파티 타임라인 · 본방 보이스룸을 한눈에 관리하세요.</p>
       <form id="loginForm">
         <div class="form-group">
-          <input id="loginPassword" type="password" class="w-full" placeholder="관리자 비밀번호 입력" required autocomplete="current-password" />
+          <label>관리자 비밀번호</label>
+          <input id="loginPassword" type="password" class="w-full" placeholder="비밀번호 입력" required autocomplete="current-password" />
         </div>
-        <button type="submit" class="btn-primary w-full" style="justify-content:center; padding:11px;">로그인</button>
-        <p id="loginError" class="text-danger hidden" style="margin-top:10px; font-size:13px;"></p>
+        <button type="submit" class="btn-primary w-full" style="justify-content:center; padding:12px; font-size:14.5px;">리포트 열기 →</button>
+        <p id="loginError" class="text-danger hidden" style="margin:10px 0 0; font-size:13px; font-weight:600;"></p>
       </form>
     </div>
   </div>
 
-  <!-- 메인 대시보드 -->
-  <div id="appView" class="container hidden">
-    <header>
-      <div class="brand">
-        <h1>🎮 오픈채팅 활동 · 보이스룸 대시보드</h1>
-        <div class="sub" id="roomInfo">구인방 / 본방 연동 중</div>
+  <!-- 메인 PPT 덱 -->
+  <div id="appView" class="deck-shell hidden">
+    <!-- 상단 헤더 -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark">H</div>
+        <div>
+          <div class="brand-title">오픈채팅 운영 리포트</div>
+          <div class="brand-sub" id="roomInfo">구인방 / 본방 실시간 연동</div>
+        </div>
       </div>
-      <div class="header-actions">
-        <button onclick="refreshAll()">🔄 새로고침</button>
+      <div class="topbar-right">
+        <button class="btn-ghost" onclick="refreshAll()">🔄 새로고침</button>
         <button class="btn-danger" onclick="logout()">로그아웃</button>
       </div>
     </header>
 
-    <!-- 보이스룸 오류 발생 시 상단 경고 배너 -->
+    <!-- 슬라이드 네비게이션 바 -->
+    <nav class="slide-nav">
+      <button class="slide-tab active" data-tab="members" onclick="switchTab('members')">
+        <span class="num">01</span> 활동 리포트
+      </button>
+      <button class="slide-tab" data-tab="parties" onclick="switchTab('parties')">
+        <span class="num">02</span> 파티 · 쫑 타임라인
+      </button>
+      <button class="slide-tab" data-tab="games" onclick="switchTab('games')">
+        <span class="num">03</span> 게임 통계
+      </button>
+      <button class="slide-tab" data-tab="voiceroom" onclick="switchTab('voiceroom')">
+        <span class="num">04</span> 보이스룸 운영
+      </button>
+      <button class="slide-tab" data-tab="admins" onclick="switchTab('admins')">
+        <span class="num">05</span> 관리자 권한
+      </button>
+    </nav>
+
+    <!-- 보이스룸 오류 경고 배너 -->
     <div id="vrErrorBanner" class="alert-banner hidden">
       <div>
         <strong>⚠️ 보이스룸 자동 실행 오류로 추가 시도가 중단되었습니다.</strong>
-        <div id="vrErrorDetail" style="font-size:13px; margin-top:4px;"></div>
+        <div id="vrErrorDetail" style="font-size:13px; margin-top:3px;"></div>
       </div>
       <button class="btn-kakao" onclick="triggerVoiceRoom()">🎙️ 수동으로 보이스룸 다시 열기</button>
     </div>
 
-    <!-- 요약 카드 -->
-    <section class="summary-grid">
-      <div class="stat-card">
-        <div class="label">구인방 추적 인원</div>
-        <div class="value" id="statTotal">-</div>
-        <div class="hint">최근 30일 게임 기록 <span id="statGames30">-</span>건</div>
-      </div>
-      <div class="stat-card">
-        <div class="label">최근 7일 게임 활동</div>
-        <div class="value text-success" id="statActive7">-</div>
-        <div class="hint">구인/게임 기록 있는 인원</div>
-      </div>
-      <div class="stat-card">
-        <div class="label">7일+ 게임 미활동</div>
-        <div class="value text-danger" id="statInactive7">-</div>
-        <div class="hint">미참여 포함 점검 대상</div>
-      </div>
-      <div class="stat-card">
-        <div class="label">🎙️ 본방 48시간 자동 보이스룸</div>
-        <div class="value" style="font-size:19px; margin-top:10px;" id="statVrRemain">-</div>
-        <div class="hint" id="statVrNext">다음 예정: -</div>
-      </div>
-    </section>
-
-    <!-- 탭 -->
-    <nav class="tabs">
-      <button class="tab-btn active" data-tab="members" onclick="switchTab('members')">👥 활동 / 미활동 현황</button>
-      <button class="tab-btn" data-tab="parties" onclick="switchTab('parties')">🤝 파티 / 쫑 기록</button>
-      <button class="tab-btn" data-tab="games" onclick="switchTab('games')">🕹️ 게임 기록 & 통계</button>
-      <button class="tab-btn" data-tab="voiceroom" onclick="switchTab('voiceroom')">🎙️ 본방 보이스룸</button>
-      <button class="tab-btn" data-tab="admins" onclick="switchTab('admins')">👑 관리자 / 부관리자</button>
-    </nav>
-
-    <!-- 탭 1: 활동 / 미활동 현황 -->
-    <section id="tab-members">
-      <div class="panel">
-        <div class="toolbar">
-          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-            <select id="basisSelect" onchange="loadOverview()">
-              <option value="game">기준: 게임 활동 (추천)</option>
-              <option value="chat">기준: 채팅 활동</option>
-            </select>
-            <input id="searchInput" type="search" placeholder="닉네임 / 게임 검색..." oninput="debouncedLoadOverview()" />
-          </div>
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button class="btn-primary" onclick="openAddGameModal()">+ 게임 기록 추가</button>
-            <button onclick="openAddMemberModal()">+ 멤버 등록</button>
-            <a class="btn" href="/api/dashboard/export.csv">📥 엑셀(CSV)</a>
-          </div>
+    <!-- ==========================================
+         SLIDE 01 : 활동 / 미활동 리포트
+    ========================================== -->
+    <section id="tab-members" class="slide-sheet">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">SLIDE 01 · ACTIVITY OVERVIEW</div>
+          <h2 class="slide-title">구인방 게임 활동 · 미활동 리포트</h2>
+          <p class="slide-desc">멤버별 최근 게임 참여일과 미활동 기간을 한눈에 점검합니다.</p>
         </div>
+        <div class="slide-actions">
+          <button class="btn-primary" onclick="openAddGameModal()">+ 게임 기록 추가</button>
+          <button onclick="openBulkMemberModal()">+ 멤버 일괄 등록</button>
+          <a class="btn" href="/api/dashboard/export.csv">📥 엑셀(CSV)</a>
+        </div>
+      </div>
 
-        <div class="filter-chips" style="margin-bottom:14px;">
+      <!-- KPI 4종 -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">전체 추적 인원</div>
+          <div class="kpi-value" id="statTotal">-</div>
+          <div class="kpi-sub">최근 30일 게임 기록 <strong id="statGames30">-</strong>건</div>
+        </div>
+        <div class="kpi-card kpi-green">
+          <div class="kpi-label">최근 7일 게임 활동</div>
+          <div class="kpi-value" style="color:var(--success);" id="statActive7">-</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="statActiveBar" style="width:0%"></div></div>
+        </div>
+        <div class="kpi-card kpi-red">
+          <div class="kpi-label">7일+ 게임 미활동</div>
+          <div class="kpi-value" style="color:var(--danger);" id="statInactive7">-</div>
+          <div class="kpi-sub">미참여 포함 점검 대상</div>
+        </div>
+        <div class="kpi-card kpi-yellow">
+          <div class="kpi-label">본방 48시간 보이스룸</div>
+          <div class="kpi-value" style="font-size:21px; margin-top:11px;" id="statVrRemain">-</div>
+          <div class="kpi-sub" id="statVrNext">다음 예정: -</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-chips">
           <button class="chip active" data-days="0" data-never="false" onclick="setFilter(this)">전체</button>
           <button class="chip" data-days="0" data-never="true" onclick="setFilter(this)">게임 미참여만</button>
           <button class="chip" data-days="3" data-never="false" onclick="setFilter(this)">3일+ 미활동</button>
@@ -409,7 +765,16 @@
           <button class="chip" data-days="14" data-never="false" onclick="setFilter(this)">14일+ 미활동</button>
           <button class="chip" data-days="30" data-never="false" onclick="setFilter(this)">30일+ 미활동</button>
         </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <select id="basisSelect" onchange="loadOverview()">
+            <option value="game">기준: 게임 활동</option>
+            <option value="chat">기준: 채팅 활동</option>
+          </select>
+          <input id="searchInput" type="search" placeholder="닉네임 · 게임 검색..." oninput="debouncedLoadOverview()" />
+        </div>
+      </div>
 
+      <div class="table-box">
         <div class="table-wrap">
           <table>
             <thead>
@@ -424,164 +789,211 @@
               </tr>
             </thead>
             <tbody id="membersTbody">
-              <tr><td colspan="7" class="empty">불러오는 중...</td></tr>
+              <tr><td colspan="7" class="empty">데이터를 불러오는 중...</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- 탭 2: 파티 / 쫑 기록 -->
-    <section id="tab-parties" class="hidden">
-      <div class="panel">
-        <div class="toolbar">
-          <div class="filter-chips">
-            <button class="chip party-chip active" data-pstatus="all" onclick="setPartyStatus(this)">전체 (<span id="pCntAll">0</span>)</button>
-            <button class="chip party-chip" data-pstatus="active" onclick="setPartyStatus(this)">🟢 진행중 (<span id="pCntActive">0</span>)</button>
-            <button class="chip party-chip" data-pstatus="ended" onclick="setPartyStatus(this)">🏁 쫑 완료 (<span id="pCntEnded">0</span>)</button>
-          </div>
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <input id="partyGameSearch" type="search" placeholder="게임명 검색 (롤, 오버워치...)" oninput="debouncedLoadParties()" />
-            <input id="partyMemberSearch" type="search" placeholder="참여자 닉네임 검색..." oninput="debouncedLoadParties()" />
-            <button id="clearPartySearchBtn" class="btn-sm hidden" onclick="clearPartySearch()">필터 초기화</button>
-          </div>
+    <!-- ==========================================
+         SLIDE 02 : 파티 · 쫑 타임라인
+    ========================================== -->
+    <section id="tab-parties" class="slide-sheet hidden">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">SLIDE 02 · PARTY & COMPANIONS</div>
+          <h2 class="slide-title">게임 파티 · 합류/이탈 · 쫑 타임라인</h2>
+          <p class="slide-desc">누구랑 누가 어떤 게임을 함께했고, 언제 합류·이탈·쫑 되었는지 시간순으로 확인합니다.</p>
         </div>
+        <div class="slide-actions">
+          <input id="partyGameSearch" type="search" placeholder="게임명 (롤, 오버워치...)" oninput="debouncedLoadParties()" />
+          <input id="partyMemberSearch" type="search" placeholder="참여자 닉네임 검색..." oninput="debouncedLoadParties()" />
+          <button id="clearPartySearchBtn" class="btn-sm hidden" onclick="clearPartySearch()">초기화</button>
+        </div>
+      </div>
 
-        <div id="companionPanel" style="margin-bottom:16px;">
-          <div style="font-size:13px; color:var(--muted); margin-bottom:8px;" id="companionTitle">🤝 자주 함께 플레이한 동료</div>
-          <div id="companionList" class="companion-grid"></div>
+      <div class="toolbar">
+        <div class="filter-chips">
+          <button class="chip party-chip active" data-pstatus="all" onclick="setPartyStatus(this)">전체 (<span id="pCntAll">0</span>)</button>
+          <button class="chip party-chip" data-pstatus="active" onclick="setPartyStatus(this)">🟢 진행중 (<span id="pCntActive">0</span>)</button>
+          <button class="chip party-chip" data-pstatus="ended" onclick="setPartyStatus(this)">🏁 쫑 완료 (<span id="pCntEnded">0</span>)</button>
         </div>
+      </div>
 
-        <div id="partiesList">
-          <div class="empty">불러오는 중...</div>
-        </div>
+      <div class="companion-strip">
+        <div style="font-size:13px; font-weight:800; color:var(--ink-2);" id="companionTitle">🤝 자주 함께 플레이한 동료</div>
+        <div id="companionList" class="companion-grid"></div>
+      </div>
+
+      <div id="partiesList">
+        <div class="empty">파티 기록을 불러오는 중...</div>
       </div>
     </section>
 
-    <!-- 탭 3: 게임 기록 & 통계 -->
-    <section id="tab-games" class="hidden">
-      <div class="vr-grid">
-        <div class="panel">
-          <div class="toolbar">
-            <h3 style="margin:0; font-size:16px;">📊 게임별 인기 순위</h3>
-            <select id="gameDaysSelect" onchange="loadGames()">
-              <option value="7">최근 7일</option>
-              <option value="30" selected>최근 30일</option>
-              <option value="0">전체 기간</option>
-            </select>
-          </div>
+    <!-- ==========================================
+         SLIDE 03 : 게임 통계 & 로그
+    ========================================== -->
+    <section id="tab-games" class="slide-sheet hidden">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">SLIDE 03 · GAME ANALYTICS</div>
+          <h2 class="slide-title">인기 게임 순위 & 참여 로그</h2>
+          <p class="slide-desc">게임 막대를 클릭하면 해당 게임의 상세 참여 기록만 필터링됩니다.</p>
+        </div>
+        <div class="slide-actions">
+          <select id="gameDaysSelect" onchange="loadGames()">
+            <option value="7">최근 7일</option>
+            <option value="30" selected>최근 30일</option>
+            <option value="0">전체 기간</option>
+          </select>
+          <button class="btn-primary" onclick="openAddGameModal()">+ 게임 기록 추가</button>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="box-card">
+          <h3>📊 게임별 참여 비중</h3>
           <div id="gameStatsBars" class="bar-list"></div>
         </div>
 
-        <div class="panel">
-          <div class="toolbar">
-            <h3 style="margin:0; font-size:16px;">📝 게임 기록 로그 <span id="gameFilterTag" style="font-size:12px; color:#93c5fd;"></span></h3>
+        <div class="box-card">
+          <div class="toolbar" style="margin-bottom:10px;">
+            <h3 style="margin:0;">📝 최근 게임 기록 <span id="gameFilterTag" style="font-size:12px; color:var(--primary);"></span></h3>
             <button id="clearGameFilterBtn" class="btn-sm hidden" onclick="clearGameFilter()">필터 해제</button>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>시간</th>
-                  <th>닉네임</th>
-                  <th>게임</th>
-                  <th>구분</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="gamesTbody"></tbody>
-            </table>
+          <div class="table-box" style="background:#fff;">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>시간</th>
+                    <th>닉네임</th>
+                    <th>게임</th>
+                    <th>구분</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="gamesTbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 탭 3: 본방 보이스룸 -->
-    <section id="tab-voiceroom" class="hidden">
-      <div class="vr-grid">
-        <div class="panel">
-          <h3 style="margin:0 0 14px; font-size:16px;">🎙️ 현재 보이스룸 상태</h3>
-          <div class="kv-list">
-            <div class="kv-item"><span>자동 개설</span><strong id="vrAutoText">-</strong></div>
-            <div class="kv-item"><span>자동 주기</span><strong id="vrIntervalText">-</strong></div>
-            <div class="kv-item"><span>마지막 개설</span><strong id="vrLastAt">-</strong></div>
-            <div class="kv-item"><span>개설자</span><strong id="vrLastBy">-</strong></div>
-            <div class="kv-item"><span>다음 자동 개설</span><strong id="vrNextAt">-</strong></div>
-            <div class="kv-item"><span>남은 시간</span><strong class="text-success" id="vrRemain">-</strong></div>
-            <div class="kv-item"><span>MacroDroid 웹훅</span><strong id="vrWebhook">-</strong></div>
-            <div class="kv-item"><span>최근 실행 결과</span><span id="vrLastStatus" style="font-size:13px;">-</span></div>
+    <!-- ==========================================
+         SLIDE 04 : 본방 보이스룸 운영
+    ========================================== -->
+    <section id="tab-voiceroom" class="slide-sheet hidden">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">SLIDE 04 · VOICE ROOM AUTOMATION</div>
+          <h2 class="slide-title">본방 보이스룸 · 48시간 자동 운영</h2>
+          <p class="slide-desc">48시간 도래 시 딱 1회 자동 개설되며, 오류 시 추가 시도를 멈추고 여기서 수동 재실행할 수 있습니다.</p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="vr-hero">
+          <div>
+            <div class="eyebrow">NEXT AUTO VOICE ROOM</div>
+            <div class="big-countdown" id="vrRemain">-</div>
+            <div class="sub">다음 자동 개설 예정: <strong id="vrNextAt">-</strong></div>
           </div>
-          <div style="margin-top:18px;">
-            <button id="vrOpenBtn" class="btn-kakao w-full" style="justify-content:center; padding:12px; font-size:15px;" onclick="triggerVoiceRoom()">
+          <div>
+            <button id="vrOpenBtn" class="btn-kakao w-full" style="justify-content:center; padding:14px; font-size:15px;" onclick="triggerVoiceRoom()">
               🎙️ 지금 바로 보이스룸 열기 (48시간 리셋)
             </button>
           </div>
         </div>
 
-        <div class="panel">
-          <h3 style="margin:0 0 14px; font-size:16px;">⏰ 48시간 자동 개설 설정</h3>
-          <p style="color:var(--muted); font-size:13px; margin-top:0;">
-            마지막 보이스룸 개설 시각으로부터 설정한 시간이 지나면, Railway 서버가 자동으로 갤럭시 공기계(MacroDroid)에 보이스룸 개설 신호를 보냅니다.
-          </p>
-          <div class="form-group">
-            <label>자동 개설 사용 여부</label>
-            <select id="vrAutoSelect" class="w-full">
-              <option value="true">켜기 (ON)</option>
-              <option value="false">끄기 (OFF)</option>
-            </select>
+        <div class="box-card">
+          <h3>⚙️ 스케줄 상태 및 설정</h3>
+          <div class="kv-list" style="margin-bottom:18px;">
+            <div class="kv-item"><span>자동 개설 상태</span><strong id="vrAutoText">-</strong></div>
+            <div class="kv-item"><span>마지막 개설</span><strong id="vrLastAt">-</strong></div>
+            <div class="kv-item"><span>실행자</span><strong id="vrLastBy">-</strong></div>
+            <div class="kv-item"><span>MacroDroid 웹훅</span><strong id="vrWebhook">-</strong></div>
+            <div class="kv-item"><span>최근 실행 결과</span><span id="vrLastStatus" style="font-size:12.5px;">-</span></div>
           </div>
-          <div class="form-group">
-            <label>자동 개설 주기 (시간 단위, 기본 48시간)</label>
-            <input id="vrIntervalInput" type="number" min="1" max="168" value="48" class="w-full" />
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+            <div>
+              <label style="display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;">자동 개설</label>
+              <select id="vrAutoSelect" class="w-full">
+                <option value="true">켜기 (ON)</option>
+                <option value="false">끄기 (OFF)</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;">주기 (시간)</label>
+              <input id="vrIntervalInput" type="number" min="1" max="168" value="48" class="w-full" />
+            </div>
           </div>
           <button class="btn-primary w-full" style="justify-content:center; padding:11px;" onclick="saveVoiceRoomConfig()">설정 저장</button>
         </div>
       </div>
     </section>
 
-    <!-- 탭 4: 관리자 / 부관리자 -->
-    <section id="tab-admins" class="hidden">
-      <div class="panel">
-        <h3 style="margin:0 0 6px; font-size:16px;">👑 등록된 관리자 / 부관리자</h3>
-        <p style="color:var(--muted); font-size:13px; margin:0 0 14px;">
-          여기에 등록된 사람만 본방에서 <code>/보이스룸</code> 명령어를 사용할 수 있습니다. (프로필 해시 기반 사칭 방지)
-        </p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>닉네임</th>
-                <th>권한</th>
-                <th>프로필 해시</th>
-                <th>변경</th>
-              </tr>
-            </thead>
-            <tbody id="adminsTbody"></tbody>
-          </table>
+    <!-- ==========================================
+         SLIDE 05 : 관리자 / 부관리자 권한
+    ========================================== -->
+    <section id="tab-admins" class="slide-sheet hidden">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">SLIDE 05 · ACCESS CONTROL</div>
+          <h2 class="slide-title">본방 관리자 · 부관리자 권한 관리</h2>
+          <p class="slide-desc">등록된 관리자·부관리자만 본방에서 <code>/보이스룸</code> 명령어를 사용할 수 있습니다. (프로필 해시 검증)</p>
         </div>
       </div>
 
-      <div class="panel">
-        <h3 style="margin:0 0 6px; font-size:16px;">📋 채팅 감지된 멤버 목록 (원클릭 권한 지정)</h3>
-        <p style="color:var(--muted); font-size:13px; margin:0 0 14px;">
-          본방이나 구인방에서 채팅을 1회 이상 친 유저가 자동으로 표시됩니다. 카톡방에 명령어 칠 필요 없이 여기서 버튼만 누르세요!
-        </p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>닉네임</th>
-                <th>감지 방</th>
-                <th>현재 권한</th>
-                <th>마지막 활동</th>
-                <th>권한 지정</th>
-              </tr>
-            </thead>
-            <tbody id="candidatesTbody"></tbody>
-          </table>
+      <div class="two-col">
+        <div class="box-card">
+          <h3>👑 등록된 관리자 / 부관리자</h3>
+          <div class="table-box" style="background:#fff;">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>닉네임</th>
+                    <th>권한</th>
+                    <th>해제</th>
+                  </tr>
+                </thead>
+                <tbody id="adminsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="box-card">
+          <h3>📋 채팅 감지된 멤버 (원클릭 권한 지정)</h3>
+          <p style="font-size:12.5px; color:var(--muted); margin:-6px 0 12px;">본방에서 채팅을 1회 이상 친 멤버가 표시됩니다.</p>
+          <div class="table-box" style="background:#fff;">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>닉네임</th>
+                    <th>방</th>
+                    <th>현재</th>
+                    <th>지정</th>
+                  </tr>
+                </thead>
+                <tbody id="candidatesTbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </section>
+
+    <!-- PPT 하단 슬라이드 바 -->
+    <footer class="slide-footer">
+      <button class="btn-sm" onclick="moveSlide(-1)">← 이전 슬라이드</button>
+      <span id="slideCounter" style="font-weight:700;">Slide 01 / 05</span>
+      <button class="btn-sm" onclick="moveSlide(1)">다음 슬라이드 →</button>
+    </footer>
   </div>
 
   <!-- 모달: 게임 기록 수동 추가 -->
@@ -612,20 +1024,20 @@
     </div>
   </div>
 
-  <!-- 모달: 멤버 수동 등록 -->
-  <div id="addMemberModal" class="modal-backdrop hidden">
+  <!-- 모달: 멤버 일괄 등록 -->
+  <div id="bulkMemberModal" class="modal-backdrop hidden">
     <div class="modal">
-      <h3>+ 구인방 멤버 수동 등록</h3>
-      <p style="color:var(--muted); font-size:13px; margin-top:0;">
-        봇 설치 전부터 있던 기존 멤버를 미리 올려두면 미활동 추적에 바로 포함됩니다.
+      <h3>+ 구인방 멤버 일괄 등록</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 12px;">
+        기존 방 인원 닉네임을 <strong>한 줄에 한 명씩</strong> 붙여넣으면 한꺼번에 등록됩니다. (이미 있는 멤버는 자동 건너뜀)
       </p>
       <div class="form-group">
-        <label>닉네임</label>
-        <input id="manualMemberNick" class="w-full" placeholder="오픈채팅 닉네임" />
+        <label>닉네임 목록 (1명씩 줄바꿈)</label>
+        <textarea id="bulkMemberText" rows="7" class="w-full" placeholder="철수&#10;영희&#10;민수&#10;지훈"></textarea>
       </div>
       <div class="modal-actions">
         <button onclick="closeModals()">취소</button>
-        <button class="btn-primary" onclick="submitManualMember()">등록</button>
+        <button class="btn-primary" onclick="submitBulkMembers()">일괄 등록</button>
       </div>
     </div>
   </div>
@@ -652,6 +1064,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script>
+    const SLIDE_ORDER = ["members", "parties", "games", "voiceroom", "admins"];
     const state = {
       tab: "members",
       minInactiveDays: 0,
@@ -726,8 +1139,10 @@
 
     function switchTab(tab) {
       state.tab = tab;
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-      ["members", "parties", "games", "voiceroom", "admins"].forEach((t) => {
+      const idx = SLIDE_ORDER.indexOf(tab);
+      document.getElementById("slideCounter").textContent = `Slide 0${idx + 1} / 0${SLIDE_ORDER.length}`;
+      document.querySelectorAll(".slide-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      SLIDE_ORDER.forEach((t) => {
         document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
       });
       if (tab === "members") loadOverview();
@@ -737,8 +1152,22 @@
       if (tab === "admins") loadAdmins();
     }
 
+    function moveSlide(delta) {
+      const idx = SLIDE_ORDER.indexOf(state.tab);
+      const next = (idx + delta + SLIDE_ORDER.length) % SLIDE_ORDER.length;
+      switchTab(SLIDE_ORDER[next]);
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (document.getElementById("appView").classList.contains("hidden")) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      if (e.key === "ArrowRight") moveSlide(1);
+      if (e.key === "ArrowLeft") moveSlide(-1);
+    });
+
     function setFilter(btn) {
-      document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+      document.querySelectorAll("#tab-members .chip").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       state.minInactiveDays = Number(btn.dataset.days || 0);
       state.onlyNeverPlayed = btn.dataset.never === "true";
@@ -748,6 +1177,20 @@
     function debouncedLoadOverview() {
       clearTimeout(state.debounceTimer);
       state.debounceTimer = setTimeout(loadOverview, 220);
+    }
+
+    function updateVoiceRoomBanner(vr) {
+      const banner = document.getElementById("vrErrorBanner");
+      const detail = document.getElementById("vrErrorDetail");
+      const openBtn = document.getElementById("vrOpenBtn");
+      if (vr.needs_manual_action) {
+        detail.textContent = `최근 상태: ${vr.last_trigger_status} (공기계 상태 확인 후 수동으로 다시 열어 주세요)`;
+        banner.classList.remove("hidden");
+        if (openBtn) openBtn.textContent = "🎙️ 수동으로 보이스룸 다시 열기 (오류 해제 & 48시간 재시작)";
+      } else {
+        banner.classList.add("hidden");
+        if (openBtn) openBtn.textContent = "🎙️ 지금 바로 보이스룸 열기 (48시간 리셋)";
+      }
     }
 
     async function loadOverview() {
@@ -762,11 +1205,17 @@
       const data = await api("/api/dashboard/overview?" + params.toString());
 
       document.getElementById("roomInfo").textContent =
-        `구인방: ${data.summary.recruit_room_name} (${data.summary.silent_recruit_mode ? "무응답 자동기록" : "답장모드"}) · 본방: ${data.summary.main_room_name}`;
+        `구인방: ${data.summary.recruit_room_name} · 본방: ${data.summary.main_room_name}`;
       document.getElementById("statTotal").textContent = `${data.summary.total_members}명`;
       document.getElementById("statGames30").textContent = data.summary.total_games_30d;
       document.getElementById("statActive7").textContent = `${data.summary.active_7d_game}명`;
       document.getElementById("statInactive7").textContent = `${data.summary.inactive_7d_game}명`;
+
+      const pct = data.summary.total_members > 0
+        ? Math.round((data.summary.active_7d_game / data.summary.total_members) * 100)
+        : 0;
+      document.getElementById("statActiveBar").style.width = `${pct}%`;
+
       document.getElementById("statVrRemain").textContent = data.voiceroom.needs_manual_action
         ? "⚠️ 오류 중단"
         : (data.voiceroom.auto_enabled ? data.voiceroom.remaining_text : "자동 OFF");
@@ -781,30 +1230,27 @@
         return;
       }
 
-      tbody.innerHTML = data.members.map((m) => {
-        const badgeCls = "badge-" + m.status;
-        return `
-          <tr>
-            <td><strong>${esc(m.nickname)}</strong></td>
-            <td><span class="badge ${badgeCls}">${esc(m.status_label)}</span></td>
-            <td>
-              <div>${esc(m.last_game_elapsed)}</div>
-              <div style="font-size:11.5px; color:var(--muted);">${esc(m.last_game_at)}</div>
-            </td>
-            <td>${esc(m.last_game_name)}</td>
-            <td><strong>${m.game_count}</strong>회</td>
-            <td>
-              <div>${esc(m.last_chat_elapsed)}</div>
-              <div style="font-size:11.5px; color:var(--muted);">${esc(m.last_chat_at)} (${m.message_count}회)</div>
-            </td>
-            <td>
-              <button class="btn-sm" onclick="inspectMemberGames('${esc(m.nickname)}')">기록</button>
-              <button class="btn-sm" onclick="openRenameModal('${esc(m.nickname)}')">닉변</button>
-              <button class="btn-sm btn-danger" onclick="deleteMember('${esc(m.nickname)}')">삭제</button>
-            </td>
-          </tr>
-        `;
-      }).join("");
+      tbody.innerHTML = data.members.map((m) => `
+        <tr>
+          <td><strong>${esc(m.nickname)}</strong></td>
+          <td><span class="badge badge-${m.status}">${esc(m.status_label)}</span></td>
+          <td>
+            <div style="font-weight:700;">${esc(m.last_game_elapsed)}</div>
+            <div style="font-size:11.5px; color:var(--muted);">${esc(m.last_game_at)}</div>
+          </td>
+          <td>${esc(m.last_game_name)}</td>
+          <td><strong>${m.game_count}</strong>회</td>
+          <td>
+            <div>${esc(m.last_chat_elapsed)}</div>
+            <div style="font-size:11.5px; color:var(--muted);">${esc(m.last_chat_at)} (${m.message_count}회)</div>
+          </td>
+          <td>
+            <button class="btn-sm" onclick="inspectMemberGames('${esc(m.nickname)}')">기록</button>
+            <button class="btn-sm" onclick="openRenameModal('${esc(m.nickname)}')">닉변</button>
+            <button class="btn-sm btn-danger" onclick="deleteMember('${esc(m.nickname)}')">삭제</button>
+          </td>
+        </tr>
+      `).join("");
     }
 
     function inspectMemberGames(nickname) {
@@ -837,10 +1283,10 @@
       const tag = document.getElementById("gameFilterTag");
       const clearBtn = document.getElementById("clearGameFilterBtn");
       if (state.gameFilterNick) {
-        tag.textContent = `(유저: ${state.gameFilterNick})`;
+        tag.textContent = `· ${state.gameFilterNick}`;
         clearBtn.classList.remove("hidden");
       } else if (state.gameFilterName) {
-        tag.textContent = `(게임: ${state.gameFilterName})`;
+        tag.textContent = `· ${state.gameFilterName}`;
         clearBtn.classList.remove("hidden");
       } else {
         tag.textContent = "";
@@ -851,13 +1297,20 @@
       if (!data.stats.length) {
         bars.innerHTML = `<div class="empty">기록된 게임이 없습니다.</div>`;
       } else {
+        const total = data.stats.reduce((acc, x) => acc + x.count, 0) || 1;
         const maxCnt = data.stats[0].count || 1;
-        bars.innerHTML = data.stats.map((s) => `
-          <div class="bar-row" onclick="filterByGameName('${esc(s.game_name)}')">
-            <div class="bar-meta"><span>${esc(s.game_name)}</span><strong>${s.count}회</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:${Math.max(8, (s.count / maxCnt) * 100)}%"></div></div>
-          </div>
-        `).join("");
+        bars.innerHTML = data.stats.map((s, idx) => {
+          const share = Math.round((s.count / total) * 100);
+          return `
+            <div class="bar-row" onclick="filterByGameName('${esc(s.game_name)}')">
+              <div class="bar-meta">
+                <span><strong>${idx + 1}.</strong> ${esc(s.game_name)}</span>
+                <span><strong>${s.count}회</strong> <span style="color:var(--muted); font-size:12px;">(${share}%)</span></span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.max(8, (s.count / maxCnt) * 100)}%"></div></div>
+            </div>
+          `;
+        }).join("");
       }
 
       const tbody = document.getElementById("gamesTbody");
@@ -876,35 +1329,161 @@
       `).join("");
     }
 
+    function setPartyStatus(btn) {
+      document.querySelectorAll(".party-chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.partyStatus = btn.dataset.pstatus || "all";
+      loadParties();
+    }
+
+    function debouncedLoadParties() {
+      clearTimeout(state.partyDebounceTimer);
+      state.partyDebounceTimer = setTimeout(loadParties, 220);
+    }
+
+    function filterPartyByMember(name) {
+      document.getElementById("partyMemberSearch").value = name;
+      loadParties();
+    }
+
+    function clearPartySearch() {
+      document.getElementById("partyGameSearch").value = "";
+      document.getElementById("partyMemberSearch").value = "";
+      loadParties();
+    }
+
+    function formatEventRow(ev) {
+      let dotCls = "";
+      let desc = esc(ev.detail);
+      if (ev.event_type === "create") {
+        dotCls = "create";
+        desc = `<strong>${esc(ev.detail)}</strong> <span style="color:var(--muted);">(작성: ${esc(ev.actor_sender)})</span>`;
+      } else if (ev.event_type === "join") {
+        dotCls = "join";
+        desc = `<strong>${esc(ev.member_name)}</strong> 합류 <span style="color:var(--muted);">(${esc(ev.actor_sender)})</span>`;
+      } else if (ev.event_type === "leave") {
+        dotCls = "leave";
+        desc = `<strong style="color:var(--danger);">${esc(ev.member_name)}</strong> 이탈 <span style="color:var(--muted);">(${esc(ev.actor_sender)})</span>`;
+      } else if (ev.event_type === "wait_join") {
+        desc = `<strong>${esc(ev.member_name)}</strong> 대기 합류`;
+      } else if (ev.event_type === "wait_leave") {
+        desc = `<strong>${esc(ev.member_name)}</strong> 대기 이탈`;
+      } else if (ev.event_type === "end") {
+        dotCls = "end";
+        desc = `<strong style="color:var(--warn);">🏁 ${esc(ev.detail)}</strong> · ${esc(ev.actor_sender)}`;
+      }
+      return `<div class="tl-row"><span class="tl-dot ${dotCls}"></span><span class="tl-time">${esc(ev.occurred_at)}</span><span>${desc}</span></div>`;
+    }
+
+    async function loadParties() {
+      const game = document.getElementById("partyGameSearch").value.trim();
+      const member = document.getElementById("partyMemberSearch").value.trim();
+      document.getElementById("clearPartySearchBtn").classList.toggle("hidden", !game && !member);
+
+      const params = new URLSearchParams({ status: state.partyStatus, game, member });
+      const data = await api("/api/dashboard/parties?" + params.toString());
+
+      document.getElementById("pCntAll").textContent = data.summary.total_count;
+      document.getElementById("pCntActive").textContent = data.summary.active_count;
+      document.getElementById("pCntEnded").textContent = data.summary.ended_count;
+
+      const compTitle = document.getElementById("companionTitle");
+      const compList = document.getElementById("companionList");
+      compTitle.textContent = data.companion_mode === "member"
+        ? `🤝 '${member}' 님과 함께 플레이한 동료`
+        : "🤝 가장 자주 함께 플레이한 조합 Top";
+
+      const medals = ["🥇", "🥈", "🥉"];
+      if (!data.companions.length) {
+        compList.innerHTML = `<span style="color:var(--muted); font-size:13px;">2명 이상 참여한 파티가 쌓이면 자동으로 집계됩니다.</span>`;
+      } else {
+        compList.innerHTML = data.companions.map((c, idx) => `
+          <div class="companion-chip">
+            ${medals[idx] ? medals[idx] + " " : ""}<strong>${esc(c.label)}</strong> · <strong style="color:var(--primary);">${c.count}회</strong>
+            <span style="color:var(--muted); font-size:12px;">(${esc(c.games.join(", "))})</span>
+          </div>
+        `).join("");
+      }
+
+      const listEl = document.getElementById("partiesList");
+      if (!data.parties.length) {
+        listEl.innerHTML = `<div class="empty">조건에 맞는 파티 기록이 없습니다. 구인방에 양식이 올라오면 자동으로 기록됩니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = data.parties.map((p) => {
+        const isAct = p.status === "active";
+        const pills = [
+          ...p.current_members.map((m) => `<span class="pill pill-cur" onclick="filterPartyByMember('${esc(m)}')">${esc(m)}</span>`),
+          ...p.left_members.map((m) => `<span class="pill pill-left" onclick="filterPartyByMember('${esc(m)}')" title="중도 이탈">${esc(m)}</span>`),
+          ...p.waitlist.map((w) => `<span class="pill pill-wait" onclick="filterPartyByMember('${esc(w)}')">대기: ${esc(w)}</span>`),
+        ].join("");
+
+        const metaParts = [
+          `시작 ${p.started_at}`,
+          p.ended_at ? `쫑 ${p.ended_at} (${p.ended_by})` : "현재 진행 중",
+          `소요 ${p.duration_text}`,
+        ];
+        if (p.note) metaParts.push(`특이사항: ${p.note}`);
+        if (p.time_text) metaParts.push(`시간: ${p.time_text}`);
+
+        return `
+          <div class="party-card ${isAct ? "party-active" : ""}">
+            <div class="party-head">
+              <div class="party-title">
+                <span class="badge ${isAct ? "badge-active" : "badge-never"}">${isAct ? "🟢 진행중" : "🏁 쫑 완료"}</span>
+                <span>${esc(p.game_name)}</span>
+                <span class="badge badge-never">${esc(p.category)}</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                ${isAct ? `<button class="btn-sm btn-kakao" onclick="manualEndParty(${p.id})">🏁 쫑 처리</button>` : ""}
+                <button class="btn-sm btn-danger" onclick="deleteParty(${p.id})">삭제</button>
+              </div>
+            </div>
+            <div class="party-meta">${esc(metaParts.join(" · "))}</div>
+            <div class="member-pills">${pills || `<span style="color:var(--muted); font-size:12.5px;">참여자 없음</span>`}</div>
+            <div class="timeline">${p.events.map(formatEventRow).join("")}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function manualEndParty(partyId) {
+      if (!confirm("이 파티를 쫑(종료) 처리할까요?")) return;
+      try {
+        const res = await api(`/api/dashboard/parties/${partyId}/end`, { method: "POST" });
+        showToast("🏁 " + res.message);
+        loadParties();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function deleteParty(partyId) {
+      if (!confirm("이 파티 기록과 타임라인을 삭제할까요?")) return;
+      try {
+        await api(`/api/dashboard/parties/${partyId}`, { method: "DELETE" });
+        showToast("🗑️ 파티 기록을 삭제했습니다.");
+        loadParties();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
     async function loadVoiceRoom() {
       const vr = await api("/api/dashboard/voiceroom");
       renderVoiceRoom(vr);
     }
 
-    function updateVoiceRoomBanner(vr) {
-      const banner = document.getElementById("vrErrorBanner");
-      const detail = document.getElementById("vrErrorDetail");
-      const openBtn = document.getElementById("vrOpenBtn");
-      if (vr.needs_manual_action) {
-        detail.textContent = `최근 상태: ${vr.last_trigger_status} (공기계 상태 확인 후 수동으로 다시 열어 주세요)`;
-        banner.classList.remove("hidden");
-        if (openBtn) openBtn.textContent = "🎙️ 수동으로 보이스룸 다시 열기 (오류 해제 & 48시간 재시작)";
-      } else {
-        banner.classList.add("hidden");
-        if (openBtn) openBtn.textContent = "🎙️ 지금 바로 보이스룸 열기 (48시간 리셋)";
-      }
-    }
-
     function renderVoiceRoom(vr) {
       document.getElementById("vrAutoText").textContent = vr.needs_manual_action
         ? "⚠️ 오류로 일시정지 (수동 재실행 대기)"
-        : (vr.auto_enabled ? "ON (사용 중)" : "OFF (꺼짐)");
-      document.getElementById("vrIntervalText").textContent = `${vr.interval_hours}시간`;
+        : (vr.auto_enabled ? `ON (${vr.interval_hours}시간 주기)` : "OFF (꺼짐)");
       document.getElementById("vrLastAt").textContent = vr.last_opened_at || "없음";
       document.getElementById("vrLastBy").textContent = vr.last_opened_by || "-";
       document.getElementById("vrNextAt").textContent = vr.next_auto_open_at || "미예약";
       document.getElementById("vrRemain").textContent = vr.remaining_text;
-      document.getElementById("vrWebhook").textContent = vr.webhook_configured ? "✅ 연결됨" : "⚠️ 미설정 (Railway 환경변수 확인)";
+      document.getElementById("vrWebhook").textContent = vr.webhook_configured ? "✅ 연결됨" : "⚠️ 미설정";
       document.getElementById("vrLastStatus").textContent = vr.last_trigger_status;
       document.getElementById("vrAutoSelect").value = String(vr.auto_enabled);
       document.getElementById("vrIntervalInput").value = vr.interval_hours;
@@ -943,34 +1522,29 @@
       const data = await api("/api/dashboard/admins");
       const aBody = document.getElementById("adminsTbody");
       if (!data.admins.length) {
-        aBody.innerHTML = `<tr><td colspan="4" class="empty">등록된 관리자가 없습니다. 아래 멤버 목록에서 지정해 주세요.</td></tr>`;
+        aBody.innerHTML = `<tr><td colspan="3" class="empty">등록된 관리자가 없습니다.</td></tr>`;
       } else {
         aBody.innerHTML = data.admins.map((a) => `
           <tr>
             <td><strong>${esc(a.nickname)}</strong></td>
             <td><span class="badge ${a.role === "admin" ? "badge-admin" : "badge-subadmin"}">${a.role === "admin" ? "관리자" : "부관리자"}</span></td>
-            <td style="font-size:12px; color:var(--muted);">${esc(a.profile_hash)}</td>
-            <td>
-              <button class="btn-sm btn-danger" onclick="updateRole('${esc(a.nickname)}', '${esc(a.profile_hash)}', 'member')">권한 해제</button>
-            </td>
+            <td><button class="btn-sm btn-danger" onclick="updateRole('${esc(a.nickname)}', '${esc(a.profile_hash)}', 'member')">해제</button></td>
           </tr>
         `).join("");
       }
 
       const cBody = document.getElementById("candidatesTbody");
       if (!data.candidates.length) {
-        cBody.innerHTML = `<tr><td colspan="5" class="empty">아직 카톡방에서 채팅이 감지된 멤버가 없습니다.</td></tr>`;
+        cBody.innerHTML = `<tr><td colspan="4" class="empty">아직 감지된 멤버가 없습니다.</td></tr>`;
       } else {
         cBody.innerHTML = data.candidates.map((c) => `
           <tr>
             <td><strong>${esc(c.nickname)}</strong></td>
-            <td>${esc(c.room_name)}</td>
+            <td style="font-size:12px; color:var(--muted);">${esc(c.room_name)}</td>
             <td><span class="badge ${c.role === "admin" ? "badge-admin" : c.role === "subadmin" ? "badge-subadmin" : "badge-never"}">${c.role === "admin" ? "관리자" : c.role === "subadmin" ? "부관리자" : "일반"}</span></td>
-            <td style="font-size:12px; color:var(--muted);">${esc(c.last_active_at)}</td>
             <td>
               <button class="btn-sm" onclick="updateRole('${esc(c.nickname)}', '${esc(c.profile_hash)}', 'admin')">관리자</button>
               <button class="btn-sm" onclick="updateRole('${esc(c.nickname)}', '${esc(c.profile_hash)}', 'subadmin')">부관리자</button>
-              ${c.role !== "member" ? `<button class="btn-sm btn-danger" onclick="updateRole('${esc(c.nickname)}', '${esc(c.profile_hash)}', 'member')">해제</button>` : ""}
             </td>
           </tr>
         `).join("");
@@ -990,9 +1564,8 @@
       }
     }
 
-    // Modals & CRUD
     function closeModals() {
-      ["addGameModal", "addMemberModal", "renameModal"].forEach((id) =>
+      ["addGameModal", "bulkMemberModal", "renameModal"].forEach((id) =>
         document.getElementById(id).classList.add("hidden")
       );
     }
@@ -1001,9 +1574,9 @@
       document.getElementById("manualGameName").value = "";
       document.getElementById("addGameModal").classList.remove("hidden");
     }
-    function openAddMemberModal() {
-      document.getElementById("manualMemberNick").value = "";
-      document.getElementById("addMemberModal").classList.remove("hidden");
+    function openBulkMemberModal() {
+      document.getElementById("bulkMemberText").value = "";
+      document.getElementById("bulkMemberModal").classList.remove("hidden");
     }
     function openRenameModal(oldNick) {
       document.getElementById("renameOld").value = oldNick;
@@ -1029,16 +1602,17 @@
       }
     }
 
-    async function submitManualMember() {
-      const nickname = document.getElementById("manualMemberNick").value.trim();
-      if (!nickname) return showToast("닉네임을 입력해 주세요.");
+    async function submitBulkMembers() {
+      const raw = document.getElementById("bulkMemberText").value;
+      const nicknames = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!nicknames.length) return showToast("등록할 닉네임을 입력해 주세요.");
       try {
-        await api("/api/dashboard/members", {
+        const res = await api("/api/dashboard/members/bulk", {
           method: "POST",
-          body: JSON.stringify({ nickname }),
+          body: JSON.stringify({ nicknames }),
         });
         closeModals();
-        showToast("✅ 멤버를 등록했습니다.");
+        showToast("✅ " + res.message);
         loadOverview();
       } catch (e) {
         showToast("오류: " + e.message);
@@ -1085,154 +1659,6 @@
       }
     }
 
-    function setPartyStatus(btn) {
-      document.querySelectorAll(".party-chip").forEach((c) => c.classList.remove("active"));
-      btn.classList.add("active");
-      state.partyStatus = btn.dataset.pstatus || "all";
-      loadParties();
-    }
-
-    function debouncedLoadParties() {
-      clearTimeout(state.partyDebounceTimer);
-      state.partyDebounceTimer = setTimeout(loadParties, 220);
-    }
-
-    function filterPartyByMember(name) {
-      document.getElementById("partyMemberSearch").value = name;
-      loadParties();
-    }
-
-    function clearPartySearch() {
-      document.getElementById("partyGameSearch").value = "";
-      document.getElementById("partyMemberSearch").value = "";
-      loadParties();
-    }
-
-    function formatEventRow(ev) {
-      let icon = "•";
-      let desc = esc(ev.detail);
-      if (ev.event_type === "create") {
-        icon = "🟢";
-        desc = `${esc(ev.detail)} (작성: ${esc(ev.actor_sender)})`;
-      } else if (ev.event_type === "join") {
-        icon = "➕";
-        desc = `<strong>${esc(ev.member_name)}</strong> 합류 <span style="color:var(--muted);">(${esc(ev.actor_sender)} 작성)</span>`;
-      } else if (ev.event_type === "leave") {
-        icon = "➖";
-        desc = `<strong style="color:#fca5a5;">${esc(ev.member_name)}</strong> 이탈 <span style="color:var(--muted);">(${esc(ev.actor_sender)} 작성)</span>`;
-      } else if (ev.event_type === "wait_join") {
-        icon = "⏳";
-        desc = `<strong>${esc(ev.member_name)}</strong> 대기 합류`;
-      } else if (ev.event_type === "wait_leave") {
-        icon = "⏳";
-        desc = `<strong>${esc(ev.member_name)}</strong> 대기 이탈`;
-      } else if (ev.event_type === "end") {
-        icon = "🏁";
-        desc = `<strong style="color:#fde047;">${esc(ev.detail)}</strong> — ${esc(ev.actor_sender)}`;
-      }
-      return `<div class="tl-row"><span class="tl-time">${esc(ev.occurred_at)}</span><span>${icon} ${desc}</span></div>`;
-    }
-
-    async function loadParties() {
-      const game = document.getElementById("partyGameSearch").value.trim();
-      const member = document.getElementById("partyMemberSearch").value.trim();
-      document.getElementById("clearPartySearchBtn").classList.toggle("hidden", !game && !member);
-
-      const params = new URLSearchParams({
-        status: state.partyStatus,
-        game,
-        member,
-      });
-      const data = await api("/api/dashboard/parties?" + params.toString());
-
-      document.getElementById("pCntAll").textContent = data.summary.total_count;
-      document.getElementById("pCntActive").textContent = data.summary.active_count;
-      document.getElementById("pCntEnded").textContent = data.summary.ended_count;
-
-      const compTitle = document.getElementById("companionTitle");
-      const compList = document.getElementById("companionList");
-      compTitle.textContent = data.companion_mode === "member"
-        ? `🤝 '${member}' 님과 함께 게임한 동료`
-        : "🤝 가장 자주 함께 게임한 조합";
-
-      if (!data.companions.length) {
-        compList.innerHTML = `<span style="color:var(--muted); font-size:13px;">2명 이상 함께 참여한 파티가 쌓이면 자동으로 표시됩니다.</span>`;
-      } else {
-        compList.innerHTML = data.companions.map((c) => `
-          <div class="companion-chip">
-            <strong>${esc(c.label)}</strong> · <span class="text-success">${c.count}회</span>
-            <span style="color:var(--muted); font-size:12px;">(${esc(c.games.join(", "))})</span>
-          </div>
-        `).join("");
-      }
-
-      const listEl = document.getElementById("partiesList");
-      if (!data.parties.length) {
-        listEl.innerHTML = `<div class="empty">조건에 맞는 파티 기록이 없습니다. 구인방에 양식이 올라오면 자동으로 기록됩니다.</div>`;
-        return;
-      }
-
-      listEl.innerHTML = data.parties.map((p) => {
-        const isAct = p.status === "active";
-        const pills = [
-          ...p.current_members.map((m) => `<span class="pill pill-cur" onclick="filterPartyByMember('${esc(m)}')">${esc(m)}</span>`),
-          ...p.left_members.map((m) => `<span class="pill pill-left" onclick="filterPartyByMember('${esc(m)}')" title="중도 이탈">${esc(m)}</span>`),
-          ...p.waitlist.map((w) => `<span class="pill pill-wait" onclick="filterPartyByMember('${esc(w)}')">대기: ${esc(w)}</span>`),
-        ].join("");
-
-        const metaParts = [
-          `시작: ${p.started_at}`,
-          p.ended_at ? `쫑: ${p.ended_at} (${p.ended_by})` : "진행 중",
-          `소요: ${p.duration_text}`,
-        ];
-        if (p.note) metaParts.push(`특이사항: ${p.note}`);
-        if (p.time_text) metaParts.push(`시간: ${p.time_text}`);
-
-        return `
-          <div class="party-card ${isAct ? "party-active" : ""}">
-            <div class="party-head">
-              <div class="party-title">
-                <span class="badge ${isAct ? "badge-active" : "badge-never"}">${isAct ? "🟢 진행중" : "🏁 쫑 완료"}</span>
-                <span>${esc(p.game_name)}</span>
-                <span class="badge badge-never">${esc(p.category)}</span>
-              </div>
-              <div style="display:flex; gap:6px;">
-                ${isAct ? `<button class="btn-sm btn-kakao" onclick="manualEndParty(${p.id})">🏁 쫑 처리</button>` : ""}
-                <button class="btn-sm btn-danger" onclick="deleteParty(${p.id})">삭제</button>
-              </div>
-            </div>
-            <div class="party-meta">${esc(metaParts.join(" · "))}</div>
-            <div class="member-pills">${pills || `<span style="color:var(--muted); font-size:12.5px;">참여자 없음</span>`}</div>
-            <div class="timeline">
-              ${p.events.map(formatEventRow).join("")}
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    async function manualEndParty(partyId) {
-      if (!confirm("이 파티를 쫑(종료) 처리할까요?")) return;
-      try {
-        const res = await api(`/api/dashboard/parties/${partyId}/end`, { method: "POST" });
-        showToast("🏁 " + res.message);
-        loadParties();
-      } catch (e) {
-        showToast("오류: " + e.message);
-      }
-    }
-
-    async function deleteParty(partyId) {
-      if (!confirm("이 파티 기록과 입·퇴장 타임라인을 삭제할까요?")) return;
-      try {
-        await api(`/api/dashboard/parties/${partyId}`, { method: "DELETE" });
-        showToast("🗑️ 파티 기록을 삭제했습니다.");
-        loadParties();
-      } catch (e) {
-        showToast("오류: " + e.message);
-      }
-    }
-
     function refreshAll() {
       loadOverview();
       if (state.tab === "parties") loadParties();
@@ -1241,7 +1667,6 @@
       if (state.tab === "admins") loadAdmins();
     }
 
-    // 초기 인증 체크
     (async () => {
       try {
         const res = await api("/api/auth/me");

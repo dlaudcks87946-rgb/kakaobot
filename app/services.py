@@ -444,6 +444,55 @@ def add_manual_member(db: Session, recruit_room: str, nickname: str, now: dateti
     return True, f"'{nick}' 님을 추적 목록에 추가했습니다."
 
 
+def add_bulk_members(
+    db: Session,
+    recruit_room: str,
+    raw_nicknames: list[str],
+    now: datetime | None = None,
+) -> tuple[int, int]:
+    """여러 멤버를 한꺼번에 등록합니다. 반환: (신규 등록 수, 이미 있어 건너뛴 수)"""
+    ts = now or utc_now()
+    cleaned: list[str] = []
+    for raw in raw_nicknames:
+        nick = raw.strip()[:120]
+        if nick and nick not in cleaned:
+            cleaned.append(nick)
+
+    if not cleaned:
+        return 0, 0
+
+    existing = set(
+        db.scalars(
+            select(Member.nickname).where(
+                Member.room_name == recruit_room,
+                Member.nickname.in_(cleaned),
+            )
+        ).all()
+    )
+
+    added = 0
+    skipped = 0
+    for nick in cleaned:
+        if nick in existing:
+            skipped += 1
+            continue
+        db.add(
+            Member(
+                room_name=recruit_room,
+                nickname=nick,
+                profile_hash="",
+                last_active_at=ts,
+                message_count=0,
+                created_at=ts,
+            )
+        )
+        added += 1
+
+    if added > 0:
+        db.commit()
+    return added, skipped
+
+
 # ============================================================
 # 웹 대시보드 조회/제어 서비스
 # ============================================================
