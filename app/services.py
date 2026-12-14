@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from itertools import combinations
 from typing import Awaitable, Callable
 
 import httpx
@@ -9,8 +12,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, to_kst
-from app.database import AdminUser, GameRecord, Member, VoiceRoomState, utc_now
-from app.parsers import get_template_for_command, parse_game_from_message
+from app.database import AdminUser, GameParty, GameRecord, Member, PartyEvent, VoiceRoomState, utc_now
+from app.parsers import (
+    get_template_for_command,
+    parse_game_from_message,
+    parse_party_end_signal,
+    parse_party_form,
+)
 
 logger = logging.getLogger("kakao-bot")
 
@@ -751,15 +759,22 @@ async def handle_incoming_message(
             return ("✅ " if ok else "⚠️ ") + message
         return None
 
-    # 3) 구인방: 조용히 게임 기록 & 활동만 수집 (카톡방에 명령어/잡답장 안 띄움!)
+    # 3) 구인방: 조용히 게임 기록 + 파티(합류/이탈/쫑) + 활동만 수집 (카톡방에 잡답장 안 띄움!)
     if room == settings.recruit_room_name:
-        template_reply = get_template_for_command(text)
-        if template_reply is not None:
-            return template_reply if settings.send_template_on_command else None
+        # 파티 양식 합류/이탈 또는 쫑/ㅉ 종료 처리
+        process_party_message(db, room, sender, text, now=ts)
 
+        # 고정 명령어(/오버워치, /롤, /배그, /발로란트) 및 양식 게임명 기록
         recorded, _, game_name = record_game_if_needed(
             db, settings, room, sender, profile_hash, text, now=ts
         )
+
+        # 옵션(SEND_TEMPLATE_ON_COMMAND=true)인 경우에만 빈 양식 답장
+        if settings.send_template_on_command:
+            template_reply = get_template_for_command(text)
+            if template_reply is not None:
+                return template_reply
+
         if recorded and game_name and not settings.silent_recruit_mode:
             return f"📝 [{sender}] '{game_name}' 기록 완료!"
         return None
@@ -798,3 +813,471 @@ async def handle_incoming_message(
             )
 
     return None
+
+
+# ============================================================
+# 구인방 파티(그룹) 합류 · 이탈 · 동료 · 쫑 추적 로직
+# ============================================================
+
+
+def _load_str_list(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return [str(x) for x in data if str(x).strip()]
+    except Exception:
+        pass
+    return []
+
+
+def _dump_str_list(items: list[str]) -> str:
+    return json.dumps(items, ensure_ascii=False)
+
+
+def _nick_matches(sender: str, candidate: str) -> bool:
+    s = sender.strip().lower()
+    c = candidate.strip().lower()
+    if not s or not c:
+        return False
+    if s == c:
+        return True
+    if len(c) >= 2 and c in s:
+        return True
+    if len(s) >= 2 and s in c:
+        return True
+    return False
+
+
+def _sender_belongs_to_party(sender: str, party: GameParty) -> bool:
+    contributors = _load_str_list(party.contributor_senders_json)
+    if sender in contributors or sender == party.created_by:
+        return True
+    members = _load_str_list(party.current_members_json) + _load_str_list(party.all_members_json)
+    return any(_nick_matches(sender, m) for m in members)
+
+
+def process_party_message(
+    db: Session,
+    room_name: str,
+    sender: str,
+    msg: str,
+    now: datetime | None = None,
+) -> GameParty | None:
+    """
+    구인방 메시지에서:
+    1) 6종 게임 구인 양식(참여자 작성됨)을 감지해 파티 생성 / 합류 / 이탈 타임라인을 기록
+    2) '쫑' / 'ㅉ' 신호를 감지해 해당 진행중 파티를 쫑(종료) 처리
+    """
+    ts = now or utc_now()
+
+    # 1. 구인 양식 파싱
+    form = parse_party_form(msg)
+    if form is not None:
+        cutoff = ts - timedelta(hours=18)
+        active_same_game = db.scalars(
+            select(GameParty)
+            .where(
+                GameParty.room_name == room_name,
+                GameParty.status == "active",
+                GameParty.game_name == form.game_name,
+                GameParty.last_updated_at >= cutoff,
+            )
+            .order_by(GameParty.last_updated_at.desc())
+        ).all()
+
+        best_party: GameParty | None = None
+        best_score = 0
+        new_set = set(form.players) | set(form.waitlist)
+
+        for cand in active_same_game:
+            cand_cur = set(_load_str_list(cand.current_members_json))
+            cand_all = set(_load_str_list(cand.all_members_json))
+            cand_wait = set(_load_str_list(cand.waitlist_json))
+            overlap = len(new_set & (cand_cur | cand_all | cand_wait))
+            sender_match = _sender_belongs_to_party(sender, cand)
+            time_match = bool(form.time_text and cand.time_text and form.time_text == cand.time_text)
+            score = overlap * 10 + (5 if sender_match else 0) + (3 if time_match else 0)
+            if score > best_score:
+                best_score = score
+                best_party = cand
+
+        if best_party is not None and best_score >= 5:
+            prev_cur = _load_str_list(best_party.current_members_json)
+            prev_wait = _load_str_list(best_party.waitlist_json)
+            prev_all = _load_str_list(best_party.all_members_json)
+            contributors = _load_str_list(best_party.contributor_senders_json)
+
+            joined = [p for p in form.players if p not in prev_cur]
+            left = [p for p in prev_cur if p not in form.players]
+            wait_joined = [w for w in form.waitlist if w not in prev_wait]
+            wait_left = [w for w in prev_wait if w not in form.waitlist]
+
+            for m in joined:
+                db.add(
+                    PartyEvent(
+                        party_id=best_party.id,
+                        event_type="join",
+                        member_name=m,
+                        actor_sender=sender,
+                        detail="파티 합류",
+                        occurred_at=ts,
+                    )
+                )
+            for m in left:
+                db.add(
+                    PartyEvent(
+                        party_id=best_party.id,
+                        event_type="leave",
+                        member_name=m,
+                        actor_sender=sender,
+                        detail="파티 이탈",
+                        occurred_at=ts,
+                    )
+                )
+            for w in wait_joined:
+                db.add(
+                    PartyEvent(
+                        party_id=best_party.id,
+                        event_type="wait_join",
+                        member_name=w,
+                        actor_sender=sender,
+                        detail="대기 합류",
+                        occurred_at=ts,
+                    )
+                )
+            for w in wait_left:
+                if w not in joined:
+                    db.add(
+                        PartyEvent(
+                            party_id=best_party.id,
+                            event_type="wait_leave",
+                            member_name=w,
+                            actor_sender=sender,
+                            detail="대기 이탈",
+                            occurred_at=ts,
+                        )
+                    )
+
+            updated_all = list(prev_all)
+            for m in form.players:
+                if m not in updated_all:
+                    updated_all.append(m)
+            if sender not in contributors:
+                contributors.append(sender)
+
+            best_party.current_members_json = _dump_str_list(form.players)
+            best_party.waitlist_json = _dump_str_list(form.waitlist)
+            best_party.all_members_json = _dump_str_list(updated_all)
+            best_party.contributor_senders_json = _dump_str_list(contributors)
+            if form.note:
+                best_party.note = form.note
+            if form.time_text:
+                best_party.time_text = form.time_text
+            best_party.last_updated_at = ts
+            db.commit()
+            db.refresh(best_party)
+            return best_party
+
+        # 신규 파티 생성
+        party = GameParty(
+            room_name=room_name,
+            category=form.category,
+            game_name=form.game_name,
+            note=form.note,
+            time_text=form.time_text,
+            status="active",
+            created_by=sender,
+            current_members_json=_dump_str_list(form.players),
+            waitlist_json=_dump_str_list(form.waitlist),
+            all_members_json=_dump_str_list(list(form.players)),
+            contributor_senders_json=_dump_str_list([sender]),
+            started_at=ts,
+            last_updated_at=ts,
+        )
+        db.add(party)
+        db.flush()
+
+        db.add(
+            PartyEvent(
+                party_id=party.id,
+                event_type="create",
+                member_name="",
+                actor_sender=sender,
+                detail=f"{form.game_name} 파티 시작",
+                occurred_at=ts,
+            )
+        )
+        for m in form.players:
+            db.add(
+                PartyEvent(
+                    party_id=party.id,
+                    event_type="join",
+                    member_name=m,
+                    actor_sender=sender,
+                    detail="최초 합류",
+                    occurred_at=ts,
+                )
+            )
+        for w in form.waitlist:
+            db.add(
+                PartyEvent(
+                    party_id=party.id,
+                    event_type="wait_join",
+                    member_name=w,
+                    actor_sender=sender,
+                    detail="대기 합류",
+                    occurred_at=ts,
+                )
+            )
+        db.commit()
+        db.refresh(party)
+        return party
+
+    # 2. '쫑' / 'ㅉ' 종료 신호 처리
+    end_signal = parse_party_end_signal(msg)
+    if end_signal is not None:
+        active_parties = db.scalars(
+            select(GameParty)
+            .where(GameParty.room_name == room_name, GameParty.status == "active")
+            .order_by(GameParty.last_updated_at.desc())
+        ).all()
+        if not active_parties:
+            return None
+
+        target: GameParty | None = None
+
+        # 우선순위 1: 게임명 힌트가 있는 경우 (예: "롤 쫑", "리썰 ㅉ")
+        if end_signal.game_hint:
+            hint_lower = end_signal.game_hint.lower()
+            hint_matches = [
+                p
+                for p in active_parties
+                if hint_lower == p.game_name.lower() or hint_lower in p.game_name.lower()
+            ]
+            if hint_matches:
+                # 같은 게임 파티가 여러 개면 보낸 사람이 속한 파티 우선
+                sender_in_hint = [p for p in hint_matches if _sender_belongs_to_party(sender, p)]
+                target = sender_in_hint[0] if sender_in_hint else hint_matches[0]
+
+        # 우선순위 2: 단독 "쫑"/"ㅉ" -> 보낸 사람이 속한 가장 최근 진행중 파티
+        if target is None and end_signal.game_hint is None:
+            sender_matches = [p for p in active_parties if _sender_belongs_to_party(sender, p)]
+            if sender_matches:
+                target = sender_matches[0]
+            elif len(active_parties) == 1:
+                # 진행중 파티가 딱 1개뿐이면 해당 파티 종료
+                target = active_parties[0]
+
+        if target is None:
+            return None
+
+        target.status = "ended"
+        target.ended_at = ts
+        target.ended_by = sender
+        target.last_updated_at = ts
+        db.add(
+            PartyEvent(
+                party_id=target.id,
+                event_type="end",
+                member_name="",
+                actor_sender=sender,
+                detail=f"파티 쫑 ({end_signal.raw_text})",
+                occurred_at=ts,
+            )
+        )
+        db.commit()
+        db.refresh(target)
+        return target
+
+    return None
+
+
+def end_party_manually(
+    db: Session,
+    party_id: int,
+    ended_by: str = "웹 대시보드(관리자)",
+    now: datetime | None = None,
+) -> tuple[bool, str]:
+    party = db.get(GameParty, party_id)
+    if party is None:
+        return False, "파티를 찾을 수 없습니다."
+    if party.status == "ended":
+        return False, "이미 쫑 처리된 파티입니다."
+    ts = now or utc_now()
+    party.status = "ended"
+    party.ended_at = ts
+    party.ended_by = ended_by
+    party.last_updated_at = ts
+    db.add(
+        PartyEvent(
+            party_id=party.id,
+            event_type="end",
+            member_name="",
+            actor_sender=ended_by,
+            detail="수동 쫑 처리",
+            occurred_at=ts,
+        )
+    )
+    db.commit()
+    return True, f"'{party.game_name}' 파티를 쫑 처리했습니다."
+
+
+def delete_party_by_id(db: Session, party_id: int) -> bool:
+    party = db.get(GameParty, party_id)
+    if party is None:
+        return False
+    events = db.scalars(select(PartyEvent).where(PartyEvent.party_id == party_id)).all()
+    for ev in events:
+        db.delete(ev)
+    db.delete(party)
+    db.commit()
+    return True
+
+
+def list_parties_data(
+    db: Session,
+    settings: Settings,
+    status: str = "all",  # "all" | "active" | "ended"
+    game_q: str = "",
+    member_q: str = "",
+    limit: int = 80,
+    now: datetime | None = None,
+) -> dict:
+    ts = now or utc_now()
+    all_room_parties = db.scalars(
+        select(GameParty)
+        .where(GameParty.room_name == settings.recruit_room_name)
+        .order_by(GameParty.started_at.desc(), GameParty.id.desc())
+        .limit(300)
+    ).all()
+
+    active_count = sum(1 for p in all_room_parties if p.status == "active")
+    ended_count = sum(1 for p in all_room_parties if p.status == "ended")
+
+    gq = game_q.strip().lower()
+    mq = member_q.strip().lower()
+
+    # 동료(같이 게임한 사람) 통계 계산
+    companion_counts: Counter[str] = Counter()
+    companion_games: dict[str, Counter[str]] = defaultdict(Counter)
+    pair_counts: Counter[tuple[str, str]] = Counter()
+    pair_games: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+
+    filtered_parties: list[GameParty] = []
+    for p in all_room_parties:
+        all_members = _load_str_list(p.all_members_json)
+        if len(all_members) >= 2:
+            if mq:
+                matched_self = [m for m in all_members if mq in m.lower()]
+                if matched_self:
+                    for m in all_members:
+                        if m not in matched_self:
+                            companion_counts[m] += 1
+                            companion_games[m][p.game_name] += 1
+            else:
+                for a, b in combinations(sorted(set(all_members)), 2):
+                    pair_counts[(a, b)] += 1
+                    pair_games[(a, b)][p.game_name] += 1
+
+        if status != "all" and p.status != status:
+            continue
+        if gq and gq not in p.game_name.lower():
+            continue
+        if mq:
+            cur_members = _load_str_list(p.current_members_json)
+            wait_members = _load_str_list(p.waitlist_json)
+            searchable = all_members + cur_members + wait_members + [p.created_by, p.ended_by]
+            if not any(mq in s.lower() for s in searchable if s):
+                continue
+        filtered_parties.append(p)
+
+    filtered_parties = filtered_parties[:limit]
+    party_ids = [p.id for p in filtered_parties]
+    events_by_party: dict[int, list[dict]] = defaultdict(list)
+
+    if party_ids:
+        events = db.scalars(
+            select(PartyEvent)
+            .where(PartyEvent.party_id.in_(party_ids))
+            .order_by(PartyEvent.occurred_at.asc(), PartyEvent.id.asc())
+        ).all()
+        for ev in events:
+            events_by_party[ev.party_id].append(
+                {
+                    "id": ev.id,
+                    "event_type": ev.event_type,
+                    "member_name": ev.member_name,
+                    "actor_sender": ev.actor_sender,
+                    "detail": ev.detail,
+                    "occurred_at": format_kst(ev.occurred_at),
+                }
+            )
+
+    serialized: list[dict] = []
+    for p in filtered_parties:
+        cur = _load_str_list(p.current_members_json)
+        all_m = _load_str_list(p.all_members_json)
+        wait = _load_str_list(p.waitlist_json)
+        left_m = [m for m in all_m if m not in cur]
+
+        start_utc = ensure_utc(p.started_at)
+        end_utc = ensure_utc(p.ended_at)
+        if start_utc and end_utc:
+            duration_text = format_duration(end_utc - start_utc)
+        elif start_utc:
+            duration_text = f"{format_duration(ts - start_utc)} 진행중"
+        else:
+            duration_text = "-"
+
+        serialized.append(
+            {
+                "id": p.id,
+                "category": p.category,
+                "game_name": p.game_name,
+                "note": p.note,
+                "time_text": p.time_text,
+                "status": p.status,
+                "created_by": p.created_by,
+                "current_members": cur,
+                "all_members": all_m,
+                "left_members": left_m,
+                "waitlist": wait,
+                "started_at": format_kst(start_utc),
+                "ended_at": format_kst(end_utc) if end_utc else None,
+                "ended_by": p.ended_by or "-",
+                "duration_text": duration_text,
+                "events": events_by_party.get(p.id, []),
+            }
+        )
+
+    if mq:
+        companions = [
+            {
+                "label": name,
+                "count": int(cnt),
+                "games": [g for g, _ in companion_games[name].most_common(5)],
+            }
+            for name, cnt in companion_counts.most_common(15)
+        ]
+    else:
+        companions = [
+            {
+                "label": f"{a} & {b}",
+                "count": int(cnt),
+                "games": [g for g, _ in pair_games[(a, b)].most_common(5)],
+            }
+            for (a, b), cnt in pair_counts.most_common(15)
+        ]
+
+    return {
+        "summary": {
+            "active_count": active_count,
+            "ended_count": ended_count,
+            "total_count": active_count + ended_count,
+        },
+        "parties": serialized,
+        "companions": companions,
+        "companion_mode": "member" if mq else "pairs",
+    }

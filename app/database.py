@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     create_engine,
     inspect,
@@ -82,6 +83,43 @@ class VoiceRoomState(Base):
     last_trigger_status: Mapped[str] = mapped_column(String(255), default="아직 실행 이력 없음")
     last_trigger_ok: Mapped[bool] = mapped_column(Boolean, default=True)
     needs_manual_action: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class GameParty(Base):
+    """구인방 게임 파티(그룹) 세션 — 누구랑 누가 어떤 게임을 했고 언제 쫑났는지 기록"""
+
+    __tablename__ = "game_parties"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    room_name: Mapped[str] = mapped_column(String(120), index=True)
+    category: Mapped[str] = mapped_column(String(32), default="고정")  # 고정 / 스팀 / 기타
+    game_name: Mapped[str] = mapped_column(String(120), index=True)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    time_text: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(20), default="active", index=True)  # active / ended
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    current_members_json: Mapped[str] = mapped_column(Text, default="[]")
+    waitlist_json: Mapped[str] = mapped_column(Text, default="[]")
+    all_members_json: Mapped[str] = mapped_column(Text, default="[]")
+    contributor_senders_json: Mapped[str] = mapped_column(Text, default="[]")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    last_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_by: Mapped[str] = mapped_column(String(120), default="")
+
+
+class PartyEvent(Base):
+    """파티 내 합류(join) · 이탈(leave) · 대기 · 쫑(end) 타임라인 이벤트"""
+
+    __tablename__ = "party_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    party_id: Mapped[int] = mapped_column(Integer, index=True)
+    event_type: Mapped[str] = mapped_column(String(24))  # create / join / leave / wait_join / wait_leave / end
+    member_name: Mapped[str] = mapped_column(String(120), default="", index=True)
+    actor_sender: Mapped[str] = mapped_column(String(120), default="")
+    detail: Mapped[str] = mapped_column(String(255), default="")
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 
 def _ensure_schema_migrations(engine) -> None:

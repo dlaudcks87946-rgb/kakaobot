@@ -24,12 +24,15 @@ from app.services import (
     default_webhook_caller,
     delete_game_record_by_id,
     delete_member_by_nick,
+    delete_party_by_id,
+    end_party_manually,
     ensure_bootstrap_data,
     ensure_utc,
     get_dashboard_overview,
     get_voiceroom_status_dict,
     handle_incoming_message,
     list_game_records_data,
+    list_parties_data,
     list_users_and_roles,
     open_voice_room,
     rename_member_records,
@@ -322,6 +325,42 @@ def create_app(
             ok = delete_game_record_by_id(db, record_id)
         if not ok:
             raise HTTPException(status_code=404, detail="기록을 찾을 수 없습니다.")
+        return {"ok": True}
+
+    # ------------------------------------------------------------
+    # 웹 대시보드: 게임 파티(그룹) 합류 · 이탈 · 동료 · 쫑 기록
+    # ------------------------------------------------------------
+    @app.get("/api/dashboard/parties", dependencies=[Depends(require_dashboard_auth)])
+    async def api_parties(
+        status: str = Query(default="all", pattern="^(all|active|ended)$"),
+        game: str = Query(default=""),
+        member: str = Query(default=""),
+        limit: int = Query(default=80, ge=1, le=300),
+    ):
+        with SessionLocal() as db:
+            return list_parties_data(
+                db=db,
+                settings=cfg,
+                status=status,
+                game_q=game,
+                member_q=member,
+                limit=limit,
+            )
+
+    @app.post("/api/dashboard/parties/{party_id}/end", dependencies=[Depends(require_dashboard_auth)])
+    async def api_end_party(party_id: int):
+        with SessionLocal() as db:
+            ok, msg = end_party_manually(db, party_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return {"ok": True, "message": msg}
+
+    @app.delete("/api/dashboard/parties/{party_id}", dependencies=[Depends(require_dashboard_auth)])
+    async def api_delete_party(party_id: int):
+        with SessionLocal() as db:
+            ok = delete_party_by_id(db, party_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="파티를 찾을 수 없습니다.")
         return {"ok": True}
 
     # ------------------------------------------------------------

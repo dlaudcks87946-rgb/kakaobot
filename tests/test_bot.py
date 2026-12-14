@@ -370,3 +370,93 @@ def test_voiceroom_auto_runs_once_and_pauses_on_error_for_manual_retry(tmp_path)
         assert vr_recovered["last_trigger_ok"] is True
         assert vr_recovered["next_auto_open_at"] != "없음"
         assert len(calls) == 3
+
+
+def test_party_lifecycle_join_leave_jjong_and_companions(tmp_path):
+    from app.parsers import (
+        LOL_TEMPLATE,
+        OVERWATCH_TEMPLATE,
+        PUBG_TEMPLATE,
+        VALORANT_TEMPLATE,
+        parse_party_end_signal,
+        parse_party_form,
+    )
+
+    # 1) 6종 빈 양식은 파티를 생성하지 않음
+    for blank in (OVERWATCH_TEMPLATE, LOL_TEMPLATE, PUBG_TEMPLATE, VALORANT_TEMPLATE, STEAM_TEMPLATE, ETC_TEMPLATE):
+        assert parse_party_form(blank) is None
+
+    # 2) 쫑 / ㅉ 파서 정밀도 ('ㅉㅉ'는 오인식 안 함)
+    assert parse_party_end_signal("쫑") is not None
+    assert parse_party_end_signal("ㅉ") is not None
+    assert parse_party_end_signal("롤 쫑").game_hint == "롤"
+    assert parse_party_end_signal("옵치 ㅉ").game_hint == "오버워치"
+    assert parse_party_end_signal("ㅉㅉ") is None
+
+    settings = make_settings(str(tmp_path / "bot5.db"))
+    app = create_app(settings=settings, enable_scheduler=False)
+    SessionLocal = app.state.session_factory
+    t0 = datetime(2026, 12, 15, 13, 0, tzinfo=timezone.utc)
+
+    lol_1 = "⚔️ 롤 ⚔️\n☑️ 특이사항 : 칼바람\n⏰ 시간 : 10시\n1. 철수\n2. \n3. \n4. \n5."
+    lol_2 = "⚔️ 롤 ⚔️\n☑️ 특이사항 : 칼바람\n⏰ 시간 : 10시\n1. 철수\n2. 영희\n3. \n4. \n5."
+    lol_3 = "⚔️ 롤 ⚔️\n☑️ 특이사항 : 칼바람\n⏰ 시간 : 10시\n1. 철수\n2. 영희\n3. 민수\n4. \n5."
+    lol_4 = "⚔️ 롤 ⚔️\n☑️ 특이사항 : 칼바람\n⏰ 시간 : 10시\n1. 철수\n2. 영희\n3. 지훈\n4. \n5."
+    # 동시에 열리는 별도 롤 파티 (참여자 겹침 없음)
+    lol_other = "⚔️ 롤 ⚔️\n☑️ 특이사항 : 협곡\n⏰ 시간 : 11시\n1. 동현\n2. 수진\n3. \n4. \n5."
+    # 오버워치 파티
+    ow_1 = "⌚️ 오버워치 ⌚️\n☑️ 특이사항 : 빠대\n⏰ 시간 : 지금\n1. 철수\n2. 영희\n3. \n4. \n5. \n6."
+
+    with SessionLocal() as db:
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "철수/25", "h1", lol_1, True, now=t0))
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "영희/24", "h2", lol_2, True, now=t0 + timedelta(minutes=5)))
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "민수/26", "h3", lol_3, True, now=t0 + timedelta(minutes=12)))
+        # 민수 빠지고 지훈 합류
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "철수/25", "h1", lol_4, True, now=t0 + timedelta(minutes=40)))
+        # 별도 동시 롤 파티
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "동현", "h4", lol_other, True, now=t0 + timedelta(minutes=45)))
+        # 오버워치 파티
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "철수/25", "h1", ow_1, True, now=t0 + timedelta(minutes=50)))
+
+        # 철수가 '롤 쫑' -> 파티 #1만 종료 (동현의 롤 파티와 오버워치는 계속 진행중!)
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "철수/25", "h1", "롤 쫑", True, now=t0 + timedelta(hours=2)))
+        # 동현이 단독 'ㅉ' -> 동현이 속한 롤 파티 #2 종료!
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "동현", "h4", "ㅉ", True, now=t0 + timedelta(hours=2, minutes=10)))
+        # 일반 감탄사 'ㅉㅉ' -> 오버워치 파티에 영향 없음!
+        asyncio.run(handle_incoming_message(db, settings, "구인방", "철수/25", "h1", "ㅉㅉ", True, now=t0 + timedelta(hours=2, minutes=15)))
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"password": "pw1234"}).status_code == 200
+        res = client.get("/api/dashboard/parties").json()
+        assert res["summary"]["total_count"] == 3
+        assert res["summary"]["active_count"] == 1  # 오버워치만 진행중
+        assert res["summary"]["ended_count"] == 2
+
+        # 철수의 롤 파티 상세 타임라인 검증
+        cs_lol = next(p for p in res["parties"] if p["game_name"] == "롤" and "철수" in p["all_members"])
+        assert cs_lol["status"] == "ended"
+        assert cs_lol["current_members"] == ["철수", "영희", "지훈"]
+        assert cs_lol["left_members"] == ["민수"]
+        assert set(cs_lol["all_members"]) == {"철수", "영희", "민수", "지훈"}
+
+        ev_summary = [(e["event_type"], e["member_name"]) for e in cs_lol["events"]]
+        assert ("join", "철수") in ev_summary
+        assert ("join", "영희") in ev_summary
+        assert ("join", "민수") in ev_summary
+        assert ("leave", "민수") in ev_summary
+        assert ("join", "지훈") in ev_summary
+        assert ("end", "") in ev_summary
+
+        # 철수 동료 검색 -> 영희와 2회 (롤 + 오버워치) 함께 플레이!
+        cs_filter = client.get("/api/dashboard/parties", params={"member": "철수"}).json()
+        assert cs_filter["companion_mode"] == "member"
+        top_comp = cs_filter["companions"][0]
+        assert top_comp["label"] == "영희"
+        assert top_comp["count"] == 2
+        assert set(top_comp["games"]) == {"롤", "오버워치"}
+
+        # 진행중인 오버워치 파티를 웹에서 수동 쫑 처리
+        ow_party = next(p for p in res["parties"] if p["game_name"] == "오버워치")
+        end_res = client.post(f"/api/dashboard/parties/{ow_party['id']}/end")
+        assert end_res.status_code == 200
+        assert client.get("/api/dashboard/parties", params={"status": "active"}).json()["summary"]["active_count"] == 0

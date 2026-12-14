@@ -261,6 +261,54 @@
       color: #fecaca;
     }
     .alert-banner strong { color: #fca5a5; }
+    .party-card {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .party-card.party-active { border-color: rgba(34, 197, 94, 0.55); }
+    .party-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .party-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; }
+    .party-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+    .member-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .pill {
+      cursor: pointer;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .pill-cur { background: rgba(59, 130, 246, 0.2); border-color: rgba(59, 130, 246, 0.45); color: #bfdbfe; }
+    .pill-left { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; text-decoration: line-through; }
+    .pill-wait { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.4); color: #fde68a; }
+    .timeline {
+      border-top: 1px solid rgba(51, 65, 85, 0.7);
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12.5px;
+    }
+    .tl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .tl-time { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 112px; }
+    .companion-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+    .companion-chip {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
   </style>
 </head>
 <body>
@@ -329,6 +377,7 @@
     <!-- 탭 -->
     <nav class="tabs">
       <button class="tab-btn active" data-tab="members" onclick="switchTab('members')">👥 활동 / 미활동 현황</button>
+      <button class="tab-btn" data-tab="parties" onclick="switchTab('parties')">🤝 파티 / 쫑 기록</button>
       <button class="tab-btn" data-tab="games" onclick="switchTab('games')">🕹️ 게임 기록 & 통계</button>
       <button class="tab-btn" data-tab="voiceroom" onclick="switchTab('voiceroom')">🎙️ 본방 보이스룸</button>
       <button class="tab-btn" data-tab="admins" onclick="switchTab('admins')">👑 관리자 / 부관리자</button>
@@ -382,7 +431,34 @@
       </div>
     </section>
 
-    <!-- 탭 2: 게임 기록 & 통계 -->
+    <!-- 탭 2: 파티 / 쫑 기록 -->
+    <section id="tab-parties" class="hidden">
+      <div class="panel">
+        <div class="toolbar">
+          <div class="filter-chips">
+            <button class="chip party-chip active" data-pstatus="all" onclick="setPartyStatus(this)">전체 (<span id="pCntAll">0</span>)</button>
+            <button class="chip party-chip" data-pstatus="active" onclick="setPartyStatus(this)">🟢 진행중 (<span id="pCntActive">0</span>)</button>
+            <button class="chip party-chip" data-pstatus="ended" onclick="setPartyStatus(this)">🏁 쫑 완료 (<span id="pCntEnded">0</span>)</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <input id="partyGameSearch" type="search" placeholder="게임명 검색 (롤, 오버워치...)" oninput="debouncedLoadParties()" />
+            <input id="partyMemberSearch" type="search" placeholder="참여자 닉네임 검색..." oninput="debouncedLoadParties()" />
+            <button id="clearPartySearchBtn" class="btn-sm hidden" onclick="clearPartySearch()">필터 초기화</button>
+          </div>
+        </div>
+
+        <div id="companionPanel" style="margin-bottom:16px;">
+          <div style="font-size:13px; color:var(--muted); margin-bottom:8px;" id="companionTitle">🤝 자주 함께 플레이한 동료</div>
+          <div id="companionList" class="companion-grid"></div>
+        </div>
+
+        <div id="partiesList">
+          <div class="empty">불러오는 중...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 3: 게임 기록 & 통계 -->
     <section id="tab-games" class="hidden">
       <div class="vr-grid">
         <div class="panel">
@@ -582,7 +658,9 @@
       onlyNeverPlayed: false,
       gameFilterNick: "",
       gameFilterName: "",
+      partyStatus: "all",
       debounceTimer: null,
+      partyDebounceTimer: null,
     };
 
     function esc(str) {
@@ -649,10 +727,11 @@
     function switchTab(tab) {
       state.tab = tab;
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-      ["members", "games", "voiceroom", "admins"].forEach((t) => {
+      ["members", "parties", "games", "voiceroom", "admins"].forEach((t) => {
         document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
       });
       if (tab === "members") loadOverview();
+      if (tab === "parties") loadParties();
       if (tab === "games") loadGames();
       if (tab === "voiceroom") loadVoiceRoom();
       if (tab === "admins") loadAdmins();
@@ -1006,8 +1085,157 @@
       }
     }
 
+    function setPartyStatus(btn) {
+      document.querySelectorAll(".party-chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.partyStatus = btn.dataset.pstatus || "all";
+      loadParties();
+    }
+
+    function debouncedLoadParties() {
+      clearTimeout(state.partyDebounceTimer);
+      state.partyDebounceTimer = setTimeout(loadParties, 220);
+    }
+
+    function filterPartyByMember(name) {
+      document.getElementById("partyMemberSearch").value = name;
+      loadParties();
+    }
+
+    function clearPartySearch() {
+      document.getElementById("partyGameSearch").value = "";
+      document.getElementById("partyMemberSearch").value = "";
+      loadParties();
+    }
+
+    function formatEventRow(ev) {
+      let icon = "•";
+      let desc = esc(ev.detail);
+      if (ev.event_type === "create") {
+        icon = "🟢";
+        desc = `${esc(ev.detail)} (작성: ${esc(ev.actor_sender)})`;
+      } else if (ev.event_type === "join") {
+        icon = "➕";
+        desc = `<strong>${esc(ev.member_name)}</strong> 합류 <span style="color:var(--muted);">(${esc(ev.actor_sender)} 작성)</span>`;
+      } else if (ev.event_type === "leave") {
+        icon = "➖";
+        desc = `<strong style="color:#fca5a5;">${esc(ev.member_name)}</strong> 이탈 <span style="color:var(--muted);">(${esc(ev.actor_sender)} 작성)</span>`;
+      } else if (ev.event_type === "wait_join") {
+        icon = "⏳";
+        desc = `<strong>${esc(ev.member_name)}</strong> 대기 합류`;
+      } else if (ev.event_type === "wait_leave") {
+        icon = "⏳";
+        desc = `<strong>${esc(ev.member_name)}</strong> 대기 이탈`;
+      } else if (ev.event_type === "end") {
+        icon = "🏁";
+        desc = `<strong style="color:#fde047;">${esc(ev.detail)}</strong> — ${esc(ev.actor_sender)}`;
+      }
+      return `<div class="tl-row"><span class="tl-time">${esc(ev.occurred_at)}</span><span>${icon} ${desc}</span></div>`;
+    }
+
+    async function loadParties() {
+      const game = document.getElementById("partyGameSearch").value.trim();
+      const member = document.getElementById("partyMemberSearch").value.trim();
+      document.getElementById("clearPartySearchBtn").classList.toggle("hidden", !game && !member);
+
+      const params = new URLSearchParams({
+        status: state.partyStatus,
+        game,
+        member,
+      });
+      const data = await api("/api/dashboard/parties?" + params.toString());
+
+      document.getElementById("pCntAll").textContent = data.summary.total_count;
+      document.getElementById("pCntActive").textContent = data.summary.active_count;
+      document.getElementById("pCntEnded").textContent = data.summary.ended_count;
+
+      const compTitle = document.getElementById("companionTitle");
+      const compList = document.getElementById("companionList");
+      compTitle.textContent = data.companion_mode === "member"
+        ? `🤝 '${member}' 님과 함께 게임한 동료`
+        : "🤝 가장 자주 함께 게임한 조합";
+
+      if (!data.companions.length) {
+        compList.innerHTML = `<span style="color:var(--muted); font-size:13px;">2명 이상 함께 참여한 파티가 쌓이면 자동으로 표시됩니다.</span>`;
+      } else {
+        compList.innerHTML = data.companions.map((c) => `
+          <div class="companion-chip">
+            <strong>${esc(c.label)}</strong> · <span class="text-success">${c.count}회</span>
+            <span style="color:var(--muted); font-size:12px;">(${esc(c.games.join(", "))})</span>
+          </div>
+        `).join("");
+      }
+
+      const listEl = document.getElementById("partiesList");
+      if (!data.parties.length) {
+        listEl.innerHTML = `<div class="empty">조건에 맞는 파티 기록이 없습니다. 구인방에 양식이 올라오면 자동으로 기록됩니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = data.parties.map((p) => {
+        const isAct = p.status === "active";
+        const pills = [
+          ...p.current_members.map((m) => `<span class="pill pill-cur" onclick="filterPartyByMember('${esc(m)}')">${esc(m)}</span>`),
+          ...p.left_members.map((m) => `<span class="pill pill-left" onclick="filterPartyByMember('${esc(m)}')" title="중도 이탈">${esc(m)}</span>`),
+          ...p.waitlist.map((w) => `<span class="pill pill-wait" onclick="filterPartyByMember('${esc(w)}')">대기: ${esc(w)}</span>`),
+        ].join("");
+
+        const metaParts = [
+          `시작: ${p.started_at}`,
+          p.ended_at ? `쫑: ${p.ended_at} (${p.ended_by})` : "진행 중",
+          `소요: ${p.duration_text}`,
+        ];
+        if (p.note) metaParts.push(`특이사항: ${p.note}`);
+        if (p.time_text) metaParts.push(`시간: ${p.time_text}`);
+
+        return `
+          <div class="party-card ${isAct ? "party-active" : ""}">
+            <div class="party-head">
+              <div class="party-title">
+                <span class="badge ${isAct ? "badge-active" : "badge-never"}">${isAct ? "🟢 진행중" : "🏁 쫑 완료"}</span>
+                <span>${esc(p.game_name)}</span>
+                <span class="badge badge-never">${esc(p.category)}</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                ${isAct ? `<button class="btn-sm btn-kakao" onclick="manualEndParty(${p.id})">🏁 쫑 처리</button>` : ""}
+                <button class="btn-sm btn-danger" onclick="deleteParty(${p.id})">삭제</button>
+              </div>
+            </div>
+            <div class="party-meta">${esc(metaParts.join(" · "))}</div>
+            <div class="member-pills">${pills || `<span style="color:var(--muted); font-size:12.5px;">참여자 없음</span>`}</div>
+            <div class="timeline">
+              ${p.events.map(formatEventRow).join("")}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function manualEndParty(partyId) {
+      if (!confirm("이 파티를 쫑(종료) 처리할까요?")) return;
+      try {
+        const res = await api(`/api/dashboard/parties/${partyId}/end`, { method: "POST" });
+        showToast("🏁 " + res.message);
+        loadParties();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function deleteParty(partyId) {
+      if (!confirm("이 파티 기록과 입·퇴장 타임라인을 삭제할까요?")) return;
+      try {
+        await api(`/api/dashboard/parties/${partyId}`, { method: "DELETE" });
+        showToast("🗑️ 파티 기록을 삭제했습니다.");
+        loadParties();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
     function refreshAll() {
       loadOverview();
+      if (state.tab === "parties") loadParties();
       if (state.tab === "games") loadGames();
       if (state.tab === "voiceroom") loadVoiceRoom();
       if (state.tab === "admins") loadAdmins();
