@@ -2,7 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Integer, String, UniqueConstraint, create_engine
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Integer,
+    String,
+    UniqueConstraint,
+    create_engine,
+    inspect,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -15,7 +24,7 @@ class Base(DeclarativeBase):
 
 
 class Member(Base):
-    """구인방 활동 기록용 멤버 테이블"""
+    """구인방/본방 활동 및 게임 참여 추적 테이블"""
 
     __tablename__ = "members"
     __table_args__ = (UniqueConstraint("room_name", "nickname", name="uq_member_room_nick"),)
@@ -25,6 +34,9 @@ class Member(Base):
     nickname: Mapped[str] = mapped_column(String(120), index=True)
     profile_hash: Mapped[str] = mapped_column(String(128), default="", index=True)
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    last_game_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_game_name: Mapped[str] = mapped_column(String(120), default="")
+    game_count: Mapped[int] = mapped_column(Integer, default=0)
     message_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -38,7 +50,7 @@ class GameRecord(Base):
     room_name: Mapped[str] = mapped_column(String(120), index=True)
     nickname: Mapped[str] = mapped_column(String(120), index=True)
     profile_hash: Mapped[str] = mapped_column(String(128), default="", index=True)
-    category: Mapped[str] = mapped_column(String(32))  # 고정 / 스팀 / 기타
+    category: Mapped[str] = mapped_column(String(32))  # 고정 / 스팀 / 기타 / 수동
     game_name: Mapped[str] = mapped_column(String(120), index=True)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
@@ -70,9 +82,34 @@ class VoiceRoomState(Base):
     last_trigger_status: Mapped[str] = mapped_column(String(255), default="아직 실행 이력 없음")
 
 
+def _ensure_schema_migrations(engine) -> None:
+    """기존 Railway PostgreSQL/SQLite 테이블에 새 컬럼이 없을 경우 안전하게 추가"""
+    inspector = inspect(engine)
+    if not inspector.has_table("members"):
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("members")}
+    is_postgres = engine.dialect.name == "postgresql"
+    dt_type = "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"
+
+    statements: list[str] = []
+    if "last_game_at" not in existing_cols:
+        statements.append(f"ALTER TABLE members ADD COLUMN last_game_at {dt_type}")
+    if "last_game_name" not in existing_cols:
+        statements.append("ALTER TABLE members ADD COLUMN last_game_name VARCHAR(120) DEFAULT '' NOT NULL")
+    if "game_count" not in existing_cols:
+        statements.append("ALTER TABLE members ADD COLUMN game_count INTEGER DEFAULT 0 NOT NULL")
+
+    if statements:
+        with engine.begin() as conn:
+            for stmt in statements:
+                conn.execute(text(stmt))
+
+
 def create_session_factory(database_url: str):
     connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
     engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
     Base.metadata.create_all(bind=engine)
+    _ensure_schema_migrations(engine)
     SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     return engine, SessionLocal

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Awaitable
+from typing import Awaitable, Callable
 
 import httpx
 from sqlalchemy import func, select
@@ -45,8 +45,36 @@ def format_duration(delta: timedelta) -> str:
     return " ".join(parts) if parts else "방금 전"
 
 
+def sync_member_game_stats(db: Session, room_name: str, nickname: str) -> None:
+    """Member의 last_game_at / last_game_name / game_count를 GameRecord 기준으로 정확히 동기화"""
+    member = db.scalar(
+        select(Member).where(Member.room_name == room_name, Member.nickname == nickname)
+    )
+    if member is None:
+        return
+
+    count = db.scalar(
+        select(func.count(GameRecord.id)).where(
+            GameRecord.room_name == room_name, GameRecord.nickname == nickname
+        )
+    ) or 0
+    latest = db.scalar(
+        select(GameRecord)
+        .where(GameRecord.room_name == room_name, GameRecord.nickname == nickname)
+        .order_by(GameRecord.recorded_at.desc(), GameRecord.id.desc())
+        .limit(1)
+    )
+    member.game_count = int(count)
+    if latest is not None:
+        member.last_game_at = latest.recorded_at
+        member.last_game_name = latest.game_name
+    else:
+        member.last_game_at = None
+        member.last_game_name = ""
+
+
 def ensure_bootstrap_data(db: Session, settings: Settings) -> None:
-    """서버 시작 시 기본 보이스룸 상태 레코드 및 부트스트랩 관리자 생성"""
+    """서버 시작 시 기본 보이스룸 상태 레코드, 부트스트랩 관리자, 기존 멤버 게임 통계 동기화"""
     state = db.get(VoiceRoomState, 1)
     if state is None:
         state = VoiceRoomState(
@@ -68,6 +96,18 @@ def ensure_bootstrap_data(db: Session, settings: Settings) -> None:
                 )
             )
     db.commit()
+
+    # 기존에 저장된 구인방 멤버 중 game_count가 비어 있으면 백필
+    members = db.scalars(
+        select(Member).where(Member.room_name == settings.recruit_room_name)
+    ).all()
+    changed = False
+    for m in members:
+        if m.game_count == 0 and m.last_game_at is None:
+            sync_member_game_stats(db, m.room_name, m.nickname)
+            changed = True
+    if changed:
+        db.commit()
 
 
 def touch_member(
@@ -129,7 +169,7 @@ def record_game_if_needed(
     now: datetime | None = None,
 ) -> tuple[bool, str | None, str | None]:
     """
-    메시지에서 게임 정보를 추출해 기록합니다.
+    메시지에서 게임 정보를 추출해 기록하고 멤버의 게임 활동 통계를 갱신합니다.
     반환: (기록여부, 카테고리, 게임명)
     """
     parsed = parse_game_from_message(msg)
@@ -164,6 +204,8 @@ def record_game_if_needed(
             recorded_at=ts,
         )
     )
+    db.flush()
+    sync_member_game_stats(db, room_name, nickname)
     db.commit()
     return True, parsed.category, parsed.game_name
 
@@ -243,84 +285,17 @@ async def check_and_run_auto_voiceroom(
     return False
 
 
-def _handle_inactive_query(db: Session, recruit_room: str, days: int, now: datetime) -> str:
-    cutoff = now - timedelta(days=days)
-    members = db.scalars(
-        select(Member)
-        .where(Member.room_name == recruit_room)
-        .order_by(Member.last_active_at.asc())
-    ).all()
+def rename_member_records(db: Session, recruit_room: str, old_nick: str, new_nick: str) -> tuple[bool, str]:
+    old_nick = old_nick.strip()
+    new_nick = new_nick.strip()
+    if not old_nick or not new_nick or old_nick == new_nick:
+        return False, "기존 닉네임과 새 닉네임을 올바르게 입력해 주세요."
 
-    inactive_lines: list[str] = []
-    for m in members:
-        last_dt = ensure_utc(m.last_active_at)
-        if last_dt is not None and last_dt <= cutoff:
-            elapsed = format_duration(now - last_dt)
-            inactive_lines.append(f"- {m.nickname} ({elapsed} 미활동 / 마지막: {format_kst(last_dt)})")
-
-    if not inactive_lines:
-        return f"✅ 구인방에 {days}일 이상 미활동 인원이 없습니다."
-
-    header = f"📋 구인방 {days}일 이상 미활동 명단 ({len(inactive_lines)}명)\n"
-    return header + "\n".join(inactive_lines[:50])
-
-
-def _handle_member_record(db: Session, recruit_room: str, target_nick: str, now: datetime) -> str:
-    member = db.scalar(
-        select(Member).where(Member.room_name == recruit_room, Member.nickname == target_nick)
-    )
-    game_rows = db.execute(
-        select(GameRecord.game_name, func.count(GameRecord.id), func.max(GameRecord.recorded_at))
-        .where(GameRecord.room_name == recruit_room, GameRecord.nickname == target_nick)
-        .group_by(GameRecord.game_name)
-        .order_by(func.count(GameRecord.id).desc())
-    ).all()
-
-    if member is None and not game_rows:
-        return f"❓ '{target_nick}' 님의 구인방 기록이 아직 없습니다."
-
-    lines = [f"📊 [{target_nick}] 구인방 활동 & 게임 기록"]
-    if member is not None:
-        last_dt = ensure_utc(member.last_active_at)
-        elapsed = format_duration(now - last_dt) if last_dt else "-"
-        lines.append(f"• 마지막 활동: {format_kst(last_dt)} ({elapsed} 전)")
-        lines.append(f"• 누적 채팅 수: {member.message_count}회")
-
-    if game_rows:
-        lines.append("• 플레이/구인 게임:")
-        for game_name, count, last_played in game_rows[:15]:
-            lines.append(f"  - {game_name}: {count}회 (최근 {format_kst(last_played)})")
-    else:
-        lines.append("• 기록된 게임 없음")
-
-    return "\n".join(lines)
-
-
-def _handle_game_stats(db: Session, recruit_room: str, days: int, now: datetime) -> str:
-    cutoff = now - timedelta(days=days)
-    rows = db.execute(
-        select(GameRecord.game_name, func.count(GameRecord.id))
-        .where(GameRecord.room_name == recruit_room, GameRecord.recorded_at >= cutoff)
-        .group_by(GameRecord.game_name)
-        .order_by(func.count(GameRecord.id).desc())
-        .limit(15)
-    ).all()
-
-    if not rows:
-        return f"📊 최근 {days}일간 구인방에 기록된 게임이 없습니다."
-
-    lines = [f"🎮 최근 {days}일 구인방 게임 통계"]
-    for idx, (game_name, count) in enumerate(rows, start=1):
-        lines.append(f"{idx}. {game_name} — {count}회")
-    return "\n".join(lines)
-
-
-def _handle_rename_member(db: Session, recruit_room: str, old_nick: str, new_nick: str) -> str:
     old_member = db.scalar(
         select(Member).where(Member.room_name == recruit_room, Member.nickname == old_nick)
     )
     if old_member is None:
-        return f"❓ '{old_nick}' 님의 기존 기록을 찾을 수 없습니다."
+        return False, f"'{old_nick}' 님의 기존 기록을 찾을 수 없습니다."
 
     new_member = db.scalar(
         select(Member).where(Member.room_name == recruit_room, Member.nickname == new_nick)
@@ -341,29 +316,374 @@ def _handle_rename_member(db: Session, recruit_room: str, old_nick: str, new_nic
     for rec in records:
         rec.nickname = new_nick
 
+    db.flush()
+    sync_member_game_stats(db, recruit_room, new_nick)
     db.commit()
-    return f"✅ '{old_nick}' → '{new_nick}' 기록 이관을 완료했습니다."
+    return True, f"'{old_nick}' → '{new_nick}' 기록 이관을 완료했습니다."
 
 
-def _handle_delete_member(db: Session, recruit_room: str, target_nick: str) -> str:
+def delete_member_by_nick(db: Session, recruit_room: str, target_nick: str, delete_records: bool = False) -> tuple[bool, str]:
     member = db.scalar(
         select(Member).where(Member.room_name == recruit_room, Member.nickname == target_nick)
     )
     if member is None:
-        return f"❓ '{target_nick}' 님의 기록이 없습니다."
+        return False, f"'{target_nick}' 님의 기록이 없습니다."
     db.delete(member)
+    if delete_records:
+        recs = db.scalars(
+            select(GameRecord).where(GameRecord.room_name == recruit_room, GameRecord.nickname == target_nick)
+        ).all()
+        for r in recs:
+            db.delete(r)
     db.commit()
-    return f"🗑️ '{target_nick}' 님을 미활동 추적 목록에서 제거했습니다."
+    return True, f"'{target_nick}' 님을 목록에서 제거했습니다."
 
 
-def _find_latest_profile_hash(db: Session, nickname: str) -> str | None:
+def add_manual_game_record(
+    db: Session,
+    recruit_room: str,
+    nickname: str,
+    game_name: str,
+    category: str = "수동",
+    now: datetime | None = None,
+) -> GameRecord:
+    ts = now or utc_now()
+    nick = nickname.strip()
+    game = game_name.strip()[:60]
     member = db.scalar(
-        select(Member)
-        .where(Member.nickname == nickname, Member.profile_hash != "")
-        .order_by(Member.last_active_at.desc())
-        .limit(1)
+        select(Member).where(Member.room_name == recruit_room, Member.nickname == nick)
     )
-    return member.profile_hash if member else None
+    if member is None:
+        member = Member(
+            room_name=recruit_room,
+            nickname=nick,
+            profile_hash="",
+            last_active_at=ts,
+            message_count=0,
+            created_at=ts,
+        )
+        db.add(member)
+        db.flush()
+
+    rec = GameRecord(
+        room_name=recruit_room,
+        nickname=nick,
+        profile_hash=member.profile_hash,
+        category=category,
+        game_name=game,
+        recorded_at=ts,
+    )
+    db.add(rec)
+    db.flush()
+    sync_member_game_stats(db, recruit_room, nick)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+def delete_game_record_by_id(db: Session, record_id: int) -> bool:
+    rec = db.get(GameRecord, record_id)
+    if rec is None:
+        return False
+    room_name = rec.room_name
+    nickname = rec.nickname
+    db.delete(rec)
+    db.flush()
+    sync_member_game_stats(db, room_name, nickname)
+    db.commit()
+    return True
+
+
+def add_manual_member(db: Session, recruit_room: str, nickname: str, now: datetime | None = None) -> tuple[bool, str]:
+    nick = nickname.strip()
+    if not nick:
+        return False, "닉네임을 입력해 주세요."
+    exists = db.scalar(
+        select(Member).where(Member.room_name == recruit_room, Member.nickname == nick)
+    )
+    if exists is not None:
+        return False, f"'{nick}' 님은 이미 등록되어 있습니다."
+    ts = now or utc_now()
+    db.add(
+        Member(
+            room_name=recruit_room,
+            nickname=nick,
+            profile_hash="",
+            last_active_at=ts,
+            message_count=0,
+            created_at=ts,
+        )
+    )
+    db.commit()
+    return True, f"'{nick}' 님을 추적 목록에 추가했습니다."
+
+
+# ============================================================
+# 웹 대시보드 조회/제어 서비스
+# ============================================================
+
+
+def get_voiceroom_status_dict(db: Session, settings: Settings, now: datetime | None = None) -> dict:
+    ts = now or utc_now()
+    state = db.get(VoiceRoomState, 1)
+    if state is None:
+        return {
+            "auto_enabled": True,
+            "interval_hours": settings.voice_room_interval_hours,
+            "last_opened_at": None,
+            "last_opened_by": "-",
+            "next_auto_open_at": None,
+            "remaining_text": "미예약",
+            "last_trigger_status": "아직 실행 이력 없음",
+            "webhook_configured": bool(settings.macrodroid_webhook_url),
+        }
+    next_dt = ensure_utc(state.next_auto_open_at)
+    remain = (
+        format_duration(next_dt - ts)
+        if (state.auto_enabled and next_dt is not None and next_dt > ts)
+        else ("곧 실행 예정" if (state.auto_enabled and next_dt is not None) else "미예약")
+    )
+    return {
+        "auto_enabled": state.auto_enabled,
+        "interval_hours": state.interval_hours,
+        "last_opened_at": format_kst(state.last_opened_at),
+        "last_opened_by": state.last_opened_by or "-",
+        "next_auto_open_at": format_kst(state.next_auto_open_at),
+        "remaining_text": remain,
+        "last_trigger_status": state.last_trigger_status,
+        "webhook_configured": bool(settings.macrodroid_webhook_url),
+    }
+
+
+def get_dashboard_overview(
+    db: Session,
+    settings: Settings,
+    basis: str = "game",  # "game" | "chat"
+    min_inactive_days: int = 0,
+    only_never_played: bool = False,
+    query: str = "",
+    now: datetime | None = None,
+) -> dict:
+    ts = now or utc_now()
+    members = db.scalars(
+        select(Member).where(Member.room_name == settings.recruit_room_name)
+    ).all()
+
+    seven_days_ago = ts - timedelta(days=7)
+    total_members = len(members)
+    active_7d_game = 0
+    inactive_7d_game = 0
+
+    rows: list[dict] = []
+    q_lower = query.strip().lower()
+
+    for m in members:
+        last_game_utc = ensure_utc(m.last_game_at)
+        last_chat_utc = ensure_utc(m.last_active_at)
+
+        if last_game_utc is not None and last_game_utc >= seven_days_ago:
+            active_7d_game += 1
+        else:
+            inactive_7d_game += 1
+
+        if q_lower and q_lower not in m.nickname.lower() and q_lower not in (m.last_game_name or "").lower():
+            continue
+
+        if only_never_played and m.game_count > 0:
+            continue
+
+        ref_dt = last_game_utc if basis == "game" else last_chat_utc
+        if ref_dt is None:
+            inactive_days = 9999
+            inactive_text = "게임 기록 없음" if basis == "game" else "기록 없음"
+        else:
+            delta = ts - ref_dt
+            inactive_days = max(0, int(delta.total_seconds() // 86400))
+            inactive_text = format_duration(delta)
+
+        if min_inactive_days > 0 and inactive_days < min_inactive_days:
+            continue
+
+        if ref_dt is None:
+            status = "never"
+            status_label = "미참여"
+        elif inactive_days >= 14:
+            status = "danger"
+            status_label = f"{inactive_days}일 미활동"
+        elif inactive_days >= 7:
+            status = "warn"
+            status_label = f"{inactive_days}일 미활동"
+        else:
+            status = "active"
+            status_label = "활동중"
+
+        rows.append(
+            {
+                "id": m.id,
+                "nickname": m.nickname,
+                "profile_hash": m.profile_hash,
+                "game_count": m.game_count,
+                "last_game_name": m.last_game_name or "-",
+                "last_game_at": format_kst(last_game_utc),
+                "last_game_elapsed": format_duration(ts - last_game_utc) if last_game_utc else "없음",
+                "last_chat_at": format_kst(last_chat_utc),
+                "last_chat_elapsed": format_duration(ts - last_chat_utc) if last_chat_utc else "없음",
+                "message_count": m.message_count,
+                "inactive_days": inactive_days,
+                "inactive_text": inactive_text,
+                "status": status,
+                "status_label": status_label,
+            }
+        )
+
+    # 미활동 기간이 긴 사람(또는 미참여) 순으로 정렬
+    rows.sort(key=lambda r: (-r["inactive_days"], r["nickname"]))
+
+    total_games_30d = db.scalar(
+        select(func.count(GameRecord.id)).where(
+            GameRecord.room_name == settings.recruit_room_name,
+            GameRecord.recorded_at >= ts - timedelta(days=30),
+        )
+    ) or 0
+
+    return {
+        "summary": {
+            "total_members": total_members,
+            "active_7d_game": active_7d_game,
+            "inactive_7d_game": inactive_7d_game,
+            "total_games_30d": int(total_games_30d),
+            "recruit_room_name": settings.recruit_room_name,
+            "main_room_name": settings.main_room_name,
+            "silent_recruit_mode": settings.silent_recruit_mode,
+        },
+        "members": rows,
+        "voiceroom": get_voiceroom_status_dict(db, settings, now=ts),
+    }
+
+
+def list_game_records_data(
+    db: Session,
+    settings: Settings,
+    nickname: str = "",
+    game_name: str = "",
+    days: int = 30,
+    limit: int = 100,
+    now: datetime | None = None,
+) -> dict:
+    ts = now or utc_now()
+    stmt = select(GameRecord).where(GameRecord.room_name == settings.recruit_room_name)
+    stats_stmt = select(GameRecord.game_name, func.count(GameRecord.id)).where(
+        GameRecord.room_name == settings.recruit_room_name
+    )
+
+    if days > 0:
+        cutoff = ts - timedelta(days=days)
+        stmt = stmt.where(GameRecord.recorded_at >= cutoff)
+        stats_stmt = stats_stmt.where(GameRecord.recorded_at >= cutoff)
+
+    if nickname.strip():
+        stmt = stmt.where(GameRecord.nickname == nickname.strip())
+    if game_name.strip():
+        stmt = stmt.where(GameRecord.game_name == game_name.strip())
+
+    records = db.scalars(stmt.order_by(GameRecord.recorded_at.desc(), GameRecord.id.desc()).limit(limit)).all()
+    stats_rows = db.execute(
+        stats_stmt.group_by(GameRecord.game_name).order_by(func.count(GameRecord.id).desc()).limit(20)
+    ).all()
+
+    return {
+        "records": [
+            {
+                "id": r.id,
+                "nickname": r.nickname,
+                "category": r.category,
+                "game_name": r.game_name,
+                "recorded_at": format_kst(r.recorded_at),
+            }
+            for r in records
+        ],
+        "stats": [{"game_name": name, "count": int(cnt)} for name, cnt in stats_rows],
+    }
+
+
+def list_users_and_roles(db: Session) -> dict:
+    admins = db.scalars(select(AdminUser).order_by(AdminUser.role.asc(), AdminUser.nickname.asc())).all()
+    admin_by_hash = {a.profile_hash: a for a in admins}
+
+    # 본방/구인방에서 프로필 해시가 수집된 모든 유저 목록 (중복 해시 제거)
+    members = db.scalars(
+        select(Member)
+        .where(Member.profile_hash != "")
+        .order_by(Member.last_active_at.desc())
+    ).all()
+    seen_hashes: dict[str, dict] = {}
+    for m in members:
+        if m.profile_hash not in seen_hashes:
+            role_obj = admin_by_hash.get(m.profile_hash)
+            seen_hashes[m.profile_hash] = {
+                "nickname": m.nickname,
+                "profile_hash": m.profile_hash,
+                "room_name": m.room_name,
+                "last_active_at": format_kst(m.last_active_at),
+                "role": role_obj.role if role_obj else "member",
+            }
+
+    return {
+        "admins": [
+            {
+                "id": a.id,
+                "nickname": a.nickname,
+                "profile_hash": a.profile_hash,
+                "role": a.role,
+                "added_by": a.added_by,
+            }
+            for a in admins
+        ],
+        "candidates": list(seen_hashes.values()),
+    }
+
+
+def set_admin_role(
+    db: Session,
+    nickname: str,
+    profile_hash: str,
+    role: str,  # "admin" | "subadmin" | "member"
+    added_by: str = "web_dashboard",
+) -> tuple[bool, str]:
+    p_hash = profile_hash.strip()
+    if not p_hash:
+        return False, "프로필 해시가 필요합니다. 해당 사용자가 카톡방에서 채팅을 1회 친 뒤 다시 시도해 주세요."
+
+    existing = db.scalar(select(AdminUser).where(AdminUser.profile_hash == p_hash))
+    if role == "member":
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+        return True, f"'{nickname}' 님의 관리자 권한을 해제했습니다."
+
+    if role not in {"admin", "subadmin"}:
+        return False, "올바르지 않은 권한입니다."
+
+    if existing is not None:
+        existing.role = role
+        existing.nickname = nickname.strip() or existing.nickname
+    else:
+        db.add(
+            AdminUser(
+                nickname=nickname.strip() or "이름없음",
+                profile_hash=p_hash,
+                role=role,
+                added_by=added_by,
+            )
+        )
+    db.commit()
+    label = "관리자" if role == "admin" else "부관리자"
+    return True, f"'{nickname}' 님을 {label}로 지정했습니다."
+
+
+# ============================================================
+# 카카오톡(메신저봇R) 수신 메시지 핸들러
+# ============================================================
 
 
 async def handle_incoming_message(
@@ -377,170 +697,50 @@ async def handle_incoming_message(
     now: datetime | None = None,
     webhook_caller: WebhookCaller = default_webhook_caller,
 ) -> str | None:
-    """메신저봇R에서 전달된 모든 메시지를 처리하고 답장 텍스트(없으면 None)를 반환합니다."""
+    """
+    메신저봇R에서 전달된 메시지를 처리합니다.
+    - 구인방: 활동 시간 + 게임 기록을 백그라운드에서 조용히 자동 기록 (기본 무응답)
+    - 본방: 관리자/부관리자의 /보이스룸 명령어만 처리 (나머지 관리 기능은 웹 홈페이지에서!)
+    - 1:1 톡: /내해시, /관리자등록 지원
+    """
     ts = now or utc_now()
     text = (msg or "").strip()
     if not text:
         return None
 
-    # 1) 공통: 모든 방에서 멤버 프로필 해시/활동 기록 (본방 포함: 부관리자 등록 시 해시 조회 용도)
+    # 1) 구인방/본방 모든 채팅의 멤버 활동 및 프로필 해시 자동 기록
     if is_group_chat and room in {settings.recruit_room_name, settings.main_room_name}:
         touch_member(db, room, sender, profile_hash, now=ts)
 
-    # 2) 공통 유틸 명령어 (어느 방/1:1톡에서도 가능)
-    if text == "/내해시":
-        return (
-            f"🔑 내 프로필 정보\n"
-            f"• 닉네임: {sender}\n"
-            f"• 프로필 해시: {profile_hash or '없음'}"
-        )
+    # 2) 1:1 개인톡 전용 유틸 (/내해시, /관리자등록)
+    if not is_group_chat:
+        if text == "/내해시":
+            return f"🔑 닉네임: {sender}\n프로필 해시: {profile_hash or '없음'}"
+        if text.startswith("/관리자등록 "):
+            pw = text[len("/관리자등록 ") :].strip()
+            if not settings.admin_setup_password or pw != settings.admin_setup_password:
+                return "⛔ 비밀번호가 올바르지 않습니다."
+            if not profile_hash:
+                return "⚠️ 프로필 해시를 확인할 수 없습니다."
+            ok, message = set_admin_role(db, sender, profile_hash, "admin", added_by="dm_setup")
+            return ("✅ " if ok else "⚠️ ") + message
+        return None
 
-    if text.startswith("/관리자등록 "):
-        if is_group_chat:
-            return "⚠️ 보안을 위해 /관리자등록 은 봇 계정과의 1:1 채팅에서만 사용할 수 있습니다."
-        pw = text[len("/관리자등록 ") :].strip()
-        if not settings.admin_setup_password or pw != settings.admin_setup_password:
-            return "⛔ 관리자 등록 비밀번호가 올바르지 않습니다."
-        if not profile_hash:
-            return "⚠️ 프로필 해시를 확인할 수 없습니다."
-        existing = db.scalar(select(AdminUser).where(AdminUser.profile_hash == profile_hash))
-        if existing:
-            existing.role = "admin"
-            existing.nickname = sender
-        else:
-            db.add(
-                AdminUser(
-                    nickname=sender,
-                    profile_hash=profile_hash,
-                    role="admin",
-                    added_by="self_setup",
-                )
-            )
-        db.commit()
-        return f"✅ {sender} 님이 관리자(admin)로 등록되었습니다."
-
-    if text == "/도움말":
-        return (
-            "🤖 오픈채팅 봇 명령어 안내\n"
-            "[구인방]\n"
-            "• /오버워치 /롤 /배그 /발로란트 → 게임 자동 기록\n"
-            "• 스팀/기타 양식의 게임이름 칸 작성 → 해당 게임명 자동 기록\n"
-            "• /기록 [닉네임] → 활동 및 게임 기록 조회\n"
-            "• /게임통계 [일수] → 인기 게임 통계\n"
-            "• /미활동 [일수] → 미활동 인원 조회 (관리자)\n"
-            "• /닉변 [기존닉] [새닉], /멤버삭제 [닉네임] (관리자)\n"
-            "[본방]\n"
-            "• /보이스룸 → 보이스룸 개설 + 48시간 타이머 리셋 (관리자/부관리자)\n"
-            "• /보이스룸 상태 → 자동 개설 남은 시간 확인\n"
-            "• /보이스룸 자동 켜기|끄기 / /보이스룸 시간 [시간]\n"
-            "[권한]\n"
-            "• /내해시, /관리자목록, /부관리자추가 [닉], /부관리자삭제 [닉]"
-        )
-
-    # 3) 관리자 목록 및 부관리자 관리 (구인방 / 본방 공용)
-    if text == "/관리자목록":
-        admins = db.scalars(select(AdminUser).order_by(AdminUser.role.asc(), AdminUser.nickname.asc())).all()
-        if not admins:
-            return "등록된 관리자가 없습니다. /내해시 로 해시를 확인해 초기 관리자를 등록해 주세요."
-        lines = ["👑 등록된 관리자 / 부관리자 목록"]
-        for a in admins:
-            role_label = "관리자" if a.role == "admin" else "부관리자"
-            lines.append(f"- [{role_label}] {a.nickname}")
-        return "\n".join(lines)
-
-    if text.startswith("/부관리자추가 ") or text.startswith("/관리자추가 "):
-        if get_admin_role(db, profile_hash) != "admin":
-            return "⛔ 관리자만 권한을 추가할 수 있습니다."
-        is_main_admin = text.startswith("/관리자추가 ")
-        target_nick = text.split(" ", 1)[1].strip()
-        target_hash = _find_latest_profile_hash(db, target_nick)
-        if not target_hash:
-            return f"❓ '{target_nick}' 님의 채팅 기록을 찾을 수 없습니다. 해당 분이 방에서 채팅을 한 번 친 뒤 다시 시도해 주세요."
-        role = "admin" if is_main_admin else "subadmin"
-        existing = db.scalar(select(AdminUser).where(AdminUser.profile_hash == target_hash))
-        if existing:
-            existing.role = role
-            existing.nickname = target_nick
-        else:
-            db.add(
-                AdminUser(
-                    nickname=target_nick,
-                    profile_hash=target_hash,
-                    role=role,
-                    added_by=sender,
-                )
-            )
-        db.commit()
-        label = "관리자" if is_main_admin else "부관리자"
-        return f"✅ '{target_nick}' 님을 {label}로 등록했습니다."
-
-    if text.startswith("/부관리자삭제 "):
-        if get_admin_role(db, profile_hash) != "admin":
-            return "⛔ 관리자만 부관리자를 삭제할 수 있습니다."
-        target_nick = text[len("/부관리자삭제 ") :].strip()
-        target = db.scalar(
-            select(AdminUser).where(AdminUser.nickname == target_nick, AdminUser.role == "subadmin")
-        )
-        if target is None:
-            return f"❓ '{target_nick}' 님은 부관리자 목록에 없습니다."
-        db.delete(target)
-        db.commit()
-        return f"🗑️ '{target_nick}' 님의 부관리자 권한을 해제했습니다."
-
-    # 4) 구인방 전용 로직
-    if is_group_chat and room == settings.recruit_room_name:
-        # 4-1. 단독 /스팀, /기타 양식 응답 옵션
+    # 3) 구인방: 조용히 게임 기록 & 활동만 수집 (카톡방에 명령어/잡답장 안 띄움!)
+    if room == settings.recruit_room_name:
         template_reply = get_template_for_command(text)
         if template_reply is not None:
             return template_reply if settings.send_template_on_command else None
 
-        # 4-2. 게임 기록 파싱 (/오버워치, /롤, /배그, /발로란트, 스팀/기타 양식)
-        recorded, category, game_name = record_game_if_needed(
+        recorded, _, game_name = record_game_if_needed(
             db, settings, room, sender, profile_hash, text, now=ts
         )
-        if recorded and game_name:
+        if recorded and game_name and not settings.silent_recruit_mode:
             return f"📝 [{sender}] '{game_name}' 기록 완료!"
-
-        # 4-3. 조회 및 관리 명령어
-        if text == "/기록" or text.startswith("/기록 ") or text == "/활동" or text.startswith("/활동 "):
-            parts = text.split(" ", 1)
-            target_nick = parts[1].strip() if len(parts) > 1 and parts[1].strip() else sender
-            return _handle_member_record(db, room, target_nick, ts)
-
-        if text == "/게임통계" or text.startswith("/게임통계 "):
-            parts = text.split(" ", 1)
-            days = 30
-            if len(parts) > 1 and parts[1].strip().isdigit():
-                days = max(1, min(365, int(parts[1].strip())))
-            return _handle_game_stats(db, room, days, ts)
-
-        if text == "/미활동" or text.startswith("/미활동 "):
-            if not is_admin_or_subadmin(db, profile_hash):
-                return "⛔ 관리자 또는 부관리자만 미활동 명단을 조회할 수 있습니다."
-            parts = text.split(" ", 1)
-            days = 7
-            if len(parts) > 1 and parts[1].strip().isdigit():
-                days = max(1, min(365, int(parts[1].strip())))
-            return _handle_inactive_query(db, room, days, ts)
-
-        if text.startswith("/닉변 "):
-            if not is_admin_or_subadmin(db, profile_hash):
-                return "⛔ 관리자 또는 부관리자만 닉네임 기록을 이관할 수 있습니다."
-            parts = text.split()
-            if len(parts) != 3:
-                return "사용법: /닉변 [기존닉네임] [새닉네임]"
-            return _handle_rename_member(db, room, parts[1], parts[2])
-
-        if text.startswith("/멤버삭제 "):
-            if not is_admin_or_subadmin(db, profile_hash):
-                return "⛔ 관리자 또는 부관리자만 멤버를 삭제할 수 있습니다."
-            target_nick = text[len("/멤버삭제 ") :].strip()
-            return _handle_delete_member(db, room, target_nick)
-
         return None
 
-    # 5) 본방 전용 로직 (보이스룸)
-    if is_group_chat and room == settings.main_room_name:
+    # 4) 본방: 관리자/부관리자 전용 보이스룸 개최 명령어
+    if room == settings.main_room_name:
         if text in {"/보이스룸", "/보이스룸 열기", "/보이스룸 시작"}:
             if not is_admin_or_subadmin(db, profile_hash):
                 return "⛔ 관리자 또는 부관리자만 보이스룸을 개최할 수 있습니다."
@@ -560,57 +760,16 @@ async def handle_incoming_message(
                 )
             return (
                 f"⚠️ 보이스룸 개설 신호 전송 실패: {status_msg}\n"
-                f"공기계 MacroDroid 웹훅 설정을 확인해 주세요.\n"
                 f"(다음 자동 예약 시각: {next_str})"
             )
 
         if text == "/보이스룸 상태":
-            state = db.get(VoiceRoomState, 1)
-            if state is None:
-                return "보이스룸 상태 정보가 없습니다."
-            auto_str = "ON" if state.auto_enabled else "OFF"
-            next_dt = ensure_utc(state.next_auto_open_at)
-            remain = format_duration(next_dt - ts) if (state.auto_enabled and next_dt and next_dt > ts) else "미예약"
+            info = get_voiceroom_status_dict(db, settings, now=ts)
             return (
-                f"🎙️ 보이스룸 자동 개설 상태\n"
-                f"• 자동 개설: {auto_str} (주기: {state.interval_hours}시간)\n"
-                f"• 마지막 개설: {format_kst(state.last_opened_at)} ({state.last_opened_by or '-'})\n"
-                f"• 다음 자동 개설: {format_kst(state.next_auto_open_at)} (남은 시간: {remain})\n"
-                f"• 최근 실행 결과: {state.last_trigger_status}"
+                f"🎙️ 보이스룸 상태\n"
+                f"• 자동 개설: {'ON' if info['auto_enabled'] else 'OFF'} ({info['interval_hours']}시간 주기)\n"
+                f"• 마지막 개설: {info['last_opened_at']} ({info['last_opened_by']})\n"
+                f"• 다음 자동 개설: {info['next_auto_open_at']} (남은 시간: {info['remaining_text']})"
             )
-
-        if text in {"/보이스룸 자동 켜기", "/보이스룸 자동 끄기"}:
-            if not is_admin_or_subadmin(db, profile_hash):
-                return "⛔ 관리자 또는 부관리자만 자동 개설을 변경할 수 있습니다."
-            state = db.get(VoiceRoomState, 1)
-            if state is None:
-                state = VoiceRoomState(id=1, interval_hours=settings.voice_room_interval_hours)
-                db.add(state)
-            turn_on = text.endswith("켜기")
-            state.auto_enabled = turn_on
-            if turn_on and state.next_auto_open_at is None:
-                state.next_auto_open_at = ts + timedelta(hours=state.interval_hours)
-            db.commit()
-            if turn_on:
-                return f"✅ {state.interval_hours}시간 자동 보이스룸을 켰습니다. (다음 예정: {format_kst(state.next_auto_open_at)})"
-            return "⏸️ 48시간 자동 보이스룸을 껐습니다."
-
-        if text.startswith("/보이스룸 시간 "):
-            if not is_admin_or_subadmin(db, profile_hash):
-                return "⛔ 관리자 또는 부관리자만 주기를 변경할 수 있습니다."
-            raw_hours = text[len("/보이스룸 시간 ") :].strip()
-            if not raw_hours.isdigit() or not (1 <= int(raw_hours) <= 168):
-                return "사용법: /보이스룸 시간 [1~168 사이 숫자] (예: /보이스룸 시간 48)"
-            hours = int(raw_hours)
-            state = db.get(VoiceRoomState, 1)
-            if state is None:
-                state = VoiceRoomState(id=1, auto_enabled=True, interval_hours=hours)
-                db.add(state)
-            else:
-                state.interval_hours = hours
-                if state.last_opened_at is not None:
-                    state.next_auto_open_at = ensure_utc(state.last_opened_at) + timedelta(hours=hours)
-            db.commit()
-            return f"✅ 보이스룸 자동 개설 주기를 {hours}시간으로 변경했습니다. (다음 예정: {format_kst(state.next_auto_open_at)})"
 
     return None

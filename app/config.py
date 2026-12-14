@@ -55,22 +55,28 @@ class Settings:
     main_room_name: str
     bootstrap_admin_hashes: list[str]
     admin_setup_password: str
+    dashboard_password: str
     macrodroid_webhook_url: str
     voice_room_interval_hours: int
     game_record_cooldown_minutes: int
     send_template_on_command: bool
+    silent_recruit_mode: bool
 
 
 def load_settings() -> Settings:
+    admin_pw = os.getenv("ADMIN_SETUP_PASSWORD", "").strip()
+    dash_pw = os.getenv("DASHBOARD_PASSWORD", "").strip() or admin_pw or "admin1234"
     return Settings(
         api_secret=os.getenv("API_SECRET", "change-this-to-a-strong-secret-key"),
         database_url=normalize_database_url(os.getenv("DATABASE_URL")),
         recruit_room_name=os.getenv("RECRUIT_ROOM_NAME", "구인방").strip(),
         main_room_name=os.getenv("MAIN_ROOM_NAME", "본방").strip(),
         bootstrap_admin_hashes=_parse_csv(os.getenv("BOOTSTRAP_ADMIN_HASHES")),
-        admin_setup_password=os.getenv("ADMIN_SETUP_PASSWORD", "").strip(),
+        admin_setup_password=admin_pw,
+        dashboard_password=dash_pw,
         macrodroid_webhook_url=os.getenv("MACRODROID_WEBHOOK_URL", "").strip(),
         voice_room_interval_hours=max(1, int(os.getenv("VOICE_ROOM_INTERVAL_HOURS", "48"))),
         game_record_cooldown_minutes=max(0, int(os.getenv("GAME_RECORD_COOLDOWN_MINUTES", "10"))),
         send_template_on_command=_parse_bool(os.getenv("SEND_TEMPLATE_ON_COMMAND"), default=False),
+        silent_recruit_mode=_parse_bool(os.getenv("SILENT_RECRUIT_MODE"), default=True),
     )

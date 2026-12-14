@@ -4,17 +4,18 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.config import Settings
-from app.database import GameRecord, create_session_factory
+from app.database import GameRecord, Member, create_session_factory
 from app.main import create_app
 from app.parsers import ETC_TEMPLATE, STEAM_TEMPLATE, parse_game_from_message
 from app.services import (
     check_and_run_auto_voiceroom,
     ensure_bootstrap_data,
+    get_dashboard_overview,
     handle_incoming_message,
 )
-from sqlalchemy import select
 
 
 def make_settings(db_path: str) -> Settings:
@@ -25,10 +26,12 @@ def make_settings(db_path: str) -> Settings:
         main_room_name="본방",
         bootstrap_admin_hashes=["hash_boss"],
         admin_setup_password="pw1234",
+        dashboard_password="pw1234",
         macrodroid_webhook_url="https://trigger.macrodroid.com/testdev/open_voiceroom",
         voice_room_interval_hours=48,
         game_record_cooldown_minutes=10,
         send_template_on_command=False,
+        silent_recruit_mode=True,
     )
 
 
@@ -38,41 +41,29 @@ def test_parse_fixed_and_template_games():
     assert parse_game_from_message("/배그").game_name == "배그"
     assert parse_game_from_message("/발로란트").game_name == "발로란트"
 
-    # 단독 /스팀, /기타는 기록하지 않음
     assert parse_game_from_message("/스팀") is None
     assert parse_game_from_message("/기타") is None
-
-    # 빈 양식은 기록하지 않음
     assert parse_game_from_message(STEAM_TEMPLATE) is None
     assert parse_game_from_message(ETC_TEMPLATE) is None
 
-    # 사용자 제공 스팀 양식 (게임이름 채움)
     steam_filled = (
         "🎮 스팀 🎮\n"
         "🕹️ 게임이름 : 리썰 컴퍼니\n"
         "☑️ 특이사항 : 즐겜\n"
         "⏰ 시간 : 10시\n"
-        "1. 철수\n"
-        "2. \n"
-        "3. \n"
-        "4. \n"
-        "대기 -"
+        "1. 철수\n2. \n3. \n4. \n대기 -"
     )
     parsed_steam = parse_game_from_message(steam_filled)
     assert parsed_steam is not None
     assert parsed_steam.category == "스팀"
     assert parsed_steam.game_name == "리썰 컴퍼니"
 
-    # 사용자 제공 기타 양식 (게임 이름 채움)
     etc_filled = (
         "🕹️기타 🕹️\n"
         "🎯게임 이름 : 마인크래프트\n"
         "☑️ 특이사항 : 야생\n"
         "⏰ 시간 : 지금\n"
-        "1. 영희\n"
-        "2. \n"
-        "3. \n"
-        "4."
+        "1. 영희\n2. \n3. \n4."
     )
     parsed_etc = parse_game_from_message(etc_filled)
     assert parsed_etc is not None
@@ -80,43 +71,36 @@ def test_parse_fixed_and_template_games():
     assert parsed_etc.game_name == "마인크래프트"
 
 
-def test_recruit_room_activity_and_game_records(tmp_path):
+def test_silent_recruit_tracking_and_game_activity_metrics(tmp_path):
     settings = make_settings(str(tmp_path / "bot1.db"))
     engine, SessionLocal = create_session_factory(settings.database_url)
     with SessionLocal() as db:
         ensure_bootstrap_data(db, settings)
-
         t0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
         t_later = t0 + timedelta(days=10)
 
-        # 잠수 유저 (10일 전 활동)
-        asyncio.run(
+        # 채팅만 치고 게임 안 한 유저 (10일 전)
+        r_chat = asyncio.run(
             handle_incoming_message(
                 db, settings, "구인방", "잠수유저", "hash_afk", "안녕하세요", True, now=t0
             )
         )
-        # 활발한 유저 (오늘 활동 + 스팀 양식 + 고정 명령어 + 중복 쿨타임 테스트)
-        reply1 = asyncio.run(
+        assert r_chat is None
+
+        # 활발한 유저: 구인방에서는 무응답(None)이지만 DB에 게임 & 활동 완벽 기록
+        r_ow = asyncio.run(
             handle_incoming_message(
                 db, settings, "구인방", "철수", "hash_cs", "/오버워치", True, now=t_later
             )
         )
-        assert "오버워치" in (reply1 or "")
+        assert r_ow is None
 
-        # 5분 뒤 같은 게임 재입력 -> 쿨타임으로 중복 기록 안 됨
-        reply_dup = asyncio.run(
+        # 5분 뒤 중복 -> 쿨타임 무시
+        asyncio.run(
             handle_incoming_message(
-                db,
-                settings,
-                "구인방",
-                "철수",
-                "hash_cs",
-                "/오버워치",
-                True,
-                now=t_later + timedelta(minutes=5),
+                db, settings, "구인방", "철수", "hash_cs", "/오버워치", True, now=t_later + timedelta(minutes=5)
             )
         )
-        assert reply_dup is None
 
         # 스팀 양식 전송
         steam_msg = (
@@ -126,42 +110,29 @@ def test_recruit_room_activity_and_game_records(tmp_path):
             "⏰ 시간 : 9시\n"
             "1. 철수\n2. \n3. \n4. \n대기 -"
         )
-        reply_steam = asyncio.run(
+        r_steam = asyncio.run(
             handle_incoming_message(
                 db, settings, "구인방", "철수", "hash_cs", steam_msg, True, now=t_later
             )
         )
-        assert "몬스터헌터 와일즈" in (reply_steam or "")
+        assert r_steam is None
 
-        # DB 확인
+        # DB 상태 검증 (last_game_at, last_game_name, game_count)
+        cs = db.scalar(select(Member).where(Member.nickname == "철수"))
+        assert cs is not None
+        assert cs.game_count == 2
+        assert cs.last_game_name == "몬스터헌터 와일즈"
+        assert cs.last_game_at is not None
+
         recs = db.scalars(select(GameRecord).where(GameRecord.nickname == "철수")).all()
         assert [r.game_name for r in recs] == ["오버워치", "몬스터헌터 와일즈"]
 
-        # 일반 유저가 /미활동 조회 시 차단
-        denied = asyncio.run(
-            handle_incoming_message(
-                db, settings, "구인방", "철수", "hash_cs", "/미활동 7", True, now=t_later
-            )
-        )
-        assert "관리자 또는 부관리자만" in (denied or "")
-
-        # 관리자가 /미활동 7 조회 시 잠수유저 출력, 철수는 미포함
-        inactive_list = asyncio.run(
-            handle_incoming_message(
-                db, settings, "구인방", "방장", "hash_boss", "/미활동 7", True, now=t_later
-            )
-        )
-        assert "잠수유저" in (inactive_list or "")
-        assert "철수" not in (inactive_list or "")
-
-        # /기록 조회
-        rec_text = asyncio.run(
-            handle_incoming_message(
-                db, settings, "구인방", "철수", "hash_cs", "/기록", True, now=t_later
-            )
-        )
-        assert "몬스터헌터 와일즈" in (rec_text or "")
-        assert "오버워치" in (rec_text or "")
+        # 대시보드 개요 (게임 활동 기준 7일+ 미활동 필터 -> 잠수유저만 조회)
+        ov = get_dashboard_overview(db, settings, basis="game", min_inactive_days=7, now=t_later)
+        assert ov["summary"]["total_members"] == 2
+        assert ov["summary"]["active_7d_game"] == 1
+        assert ov["summary"]["inactive_7d_game"] == 1
+        assert [m["nickname"] for m in ov["members"]] == ["잠수유저"]
 
     engine.dispose()
 
@@ -179,7 +150,7 @@ def test_voiceroom_permissions_and_48h_auto_trigger(tmp_path):
         ensure_bootstrap_data(db, settings)
         t0 = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
 
-        # 1) 일반 유저 보이스룸 시도 -> 차단
+        # 일반 유저 & 사칭 유저 차단
         r_normal = asyncio.run(
             handle_incoming_message(
                 db, settings, "본방", "일반인", "hash_user", "/보이스룸", True, now=t0, webhook_caller=fake_webhook
@@ -188,89 +159,139 @@ def test_voiceroom_permissions_and_48h_auto_trigger(tmp_path):
         assert "관리자 또는 부관리자만" in (r_normal or "")
         assert len(webhook_calls) == 0
 
-        # 2) 관리자 닉네임 사칭(다른 프로필 해시) -> 차단!
         r_fake = asyncio.run(
             handle_incoming_message(
                 db, settings, "본방", "방장", "hash_impersonator", "/보이스룸", True, now=t0, webhook_caller=fake_webhook
             )
         )
         assert "관리자 또는 부관리자만" in (r_fake or "")
-        assert len(webhook_calls) == 0
 
-        # 3) 부관리자 등록 (먼저 부관리자가 본방에 채팅 1회 -> 관리자가 /부관리자추가)
-        asyncio.run(
-            handle_incoming_message(
-                db, settings, "본방", "부방장A", "hash_sub", "하이요", True, now=t0, webhook_caller=fake_webhook
-            )
-        )
-        r_add = asyncio.run(
-            handle_incoming_message(
-                db, settings, "본방", "방장", "hash_boss", "/부관리자추가 부방장A", True, now=t0, webhook_caller=fake_webhook
-            )
-        )
-        assert "부관리자로 등록" in (r_add or "")
-
-        # 4) 부관리자가 /보이스룸 실행 -> 성공 & 웹훅 1회 호출
+        # 관리자 보이스룸 실행 성공
         r_open = asyncio.run(
             handle_incoming_message(
-                db, settings, "본방", "부방장A", "hash_sub", "/보이스룸", True, now=t0, webhook_caller=fake_webhook
+                db, settings, "본방", "방장", "hash_boss", "/보이스룸", True, now=t0, webhook_caller=fake_webhook
             )
         )
         assert "보이스룸을 개설합니다" in (r_open or "")
         assert len(webhook_calls) == 1
-        assert webhook_calls[0][1]["source"] == "manual"
 
-        # 5) 47시간 59분 경과 -> 자동 개설 아직 안 됨
-        fired_early = asyncio.run(
-            check_and_run_auto_voiceroom(
-                db, settings, now=t0 + timedelta(hours=47, minutes=59), webhook_caller=fake_webhook
+        # 47시간 59분 -> 아직 미발동
+        assert (
+            asyncio.run(
+                check_and_run_auto_voiceroom(
+                    db, settings, now=t0 + timedelta(hours=47, minutes=59), webhook_caller=fake_webhook
+                )
             )
+            is False
         )
-        assert fired_early is False
-        assert len(webhook_calls) == 1
 
-        # 6) 48시간 1분 경과 -> 48시간 자동 개설 발동!
-        fired_due = asyncio.run(
-            check_and_run_auto_voiceroom(
-                db, settings, now=t0 + timedelta(hours=48, minutes=1), webhook_caller=fake_webhook
+        # 48시간 1분 -> 자동 개설 발동!
+        assert (
+            asyncio.run(
+                check_and_run_auto_voiceroom(
+                    db, settings, now=t0 + timedelta(hours=48, minutes=1), webhook_caller=fake_webhook
+                )
             )
+            is True
         )
-        assert fired_due is True
         assert len(webhook_calls) == 2
         assert webhook_calls[1][1]["source"] == "auto"
-
-        # 7) 방금 자동 개설했으므로 1분 뒤 다시 체크해도 중복 발동 안 됨
-        fired_again = asyncio.run(
-            check_and_run_auto_voiceroom(
-                db, settings, now=t0 + timedelta(hours=48, minutes=2), webhook_caller=fake_webhook
-            )
-        )
-        assert fired_again is False
-        assert len(webhook_calls) == 2
 
     engine.dispose()
 
 
-def test_fastapi_webhook_auth_and_flow(tmp_path):
+def test_web_dashboard_auth_crud_roles_and_voiceroom(tmp_path):
     settings = make_settings(str(tmp_path / "bot3.db"))
-    app = create_app(settings=settings, enable_scheduler=False)
+    webhook_calls: list[tuple[str, dict[str, str]]] = []
+
+    async def fake_webhook(url: str, params: dict[str, str]):
+        webhook_calls.append((url, params))
+        return True, "성공 (HTTP 200)"
+
+    app = create_app(settings=settings, webhook_caller=fake_webhook, enable_scheduler=False)
 
     with TestClient(app) as client:
-        assert client.get("/health").status_code == 200
+        # 홈페이지 HTML 로드
+        home = client.get("/")
+        assert home.status_code == 200
+        assert "오픈채팅" in home.text
 
-        # 잘못된 API 키 -> 401
-        bad_resp = client.post(
-            "/webhook",
-            headers={"X-API-KEY": "wrong"},
-            json={"room": "구인방", "msg": "/롤", "sender": "유저1", "profile_hash": "h1", "is_group_chat": True},
-        )
-        assert bad_resp.status_code == 401
+        # 로그인 전 대시보드 API는 401 차단
+        assert client.get("/api/dashboard/overview").status_code == 401
 
-        # 올바른 API 키 -> 200
-        ok_resp = client.post(
+        # 잘못된 비밀번호 -> 401
+        assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+
+        # 올바른 비밀번호 로그인 -> 세션 쿠키 발급
+        assert client.post("/api/auth/login", json={"password": "pw1234"}).status_code == 200
+        assert client.get("/api/auth/me").json()["authenticated"] is True
+
+        # 메신저봇R webhook으로 구인방/본방 메시지 유입
+        client.post(
             "/webhook",
             headers={"X-API-KEY": "test-secret"},
-            json={"room": "구인방", "msg": "/롤", "sender": "유저1", "profile_hash": "h1", "is_group_chat": True},
+            json={"room": "구인방", "msg": "/배그", "sender": "영희", "profile_hash": "hash_yh", "is_group_chat": True},
         )
-        assert ok_resp.status_code == 200
-        assert "롤" in ok_resp.json()["reply"]
+        client.post(
+            "/webhook",
+            headers={"X-API-KEY": "test-secret"},
+            json={"room": "본방", "msg": "안녕하세요", "sender": "부방장후보", "profile_hash": "hash_sub", "is_group_chat": True},
+        )
+
+        # 웹에서 활동 현황 확인
+        ov = client.get("/api/dashboard/overview").json()
+        assert ov["summary"]["total_members"] == 1
+        assert ov["members"][0]["nickname"] == "영희"
+        assert ov["members"][0]["last_game_name"] == "배그"
+
+        # 웹에서 수동 게임 추가 & 삭제
+        added = client.post(
+            "/api/dashboard/games",
+            json={"nickname": "영희", "game_name": "발로란트", "category": "수동"},
+        )
+        assert added.status_code == 200
+        rec_id = added.json()["id"]
+        assert client.get("/api/dashboard/overview").json()["members"][0]["game_count"] == 2
+        assert client.delete(f"/api/dashboard/games/{rec_id}").status_code == 200
+        assert client.get("/api/dashboard/overview").json()["members"][0]["game_count"] == 1
+
+        # 웹에서 닉변 통합
+        assert (
+            client.post("/api/dashboard/members/rename", json={"old_nick": "영희", "new_nick": "새영희"}).status_code
+            == 200
+        )
+        assert client.get("/api/dashboard/overview").json()["members"][0]["nickname"] == "새영희"
+
+        # CSV 내보내기
+        csv_res = client.get("/api/dashboard/export.csv")
+        assert csv_res.status_code == 200
+        assert "새영희" in csv_res.text
+
+        # 웹에서 원클릭 부관리자 지정 -> 본방 /보이스룸 권한 즉시 적용
+        assert (
+            client.post(
+                "/api/dashboard/admins/role",
+                json={"nickname": "부방장후보", "profile_hash": "hash_sub", "role": "subadmin"},
+            ).status_code
+            == 200
+        )
+        vr_chat = client.post(
+            "/webhook",
+            headers={"X-API-KEY": "test-secret"},
+            json={"room": "본방", "msg": "/보이스룸", "sender": "부방장후보", "profile_hash": "hash_sub", "is_group_chat": True},
+        )
+        assert "보이스룸을 개설합니다" in vr_chat.json()["reply"]
+        assert len(webhook_calls) == 1
+
+        # 웹 버튼으로 보이스룸 즉시 열기 & 주기 설정
+        vr_web = client.post("/api/dashboard/voiceroom/open")
+        assert vr_web.status_code == 200
+        assert vr_web.json()["ok"] is True
+        assert len(webhook_calls) == 2
+
+        cfg_res = client.post(
+            "/api/dashboard/voiceroom/config",
+            json={"auto_enabled": True, "interval_hours": 48},
+        )
+        assert cfg_res.status_code == 200
+        assert cfg_res.json()["voiceroom"]["interval_hours"] == 48

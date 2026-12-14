@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>오픈채팅 게임 활동 · 보이스룸 관리</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-hover: #273549;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --kakao: #fee500;
+      --kakao-text: #191919;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Malgun Gothic", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .hidden { display: none !important; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 20px 16px 64px; }
+
+    /* Login */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .login-card h1 { margin: 0 0 8px; font-size: 22px; }
+    .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+
+    /* Header */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand h1 { margin: 0; font-size: 21px; display: flex; align-items: center; gap: 8px; }
+    .brand .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+
+    /* Buttons & Inputs */
+    button, .btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: 0.15s;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button:hover, .btn:hover { background: var(--card-hover); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-kakao { background: var(--kakao); border-color: var(--kakao); color: var(--kakao-text); }
+    .btn-kakao:hover { filter: brightness(0.95); }
+    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.28); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+    input, select {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--primary); }
+    .w-full { width: 100%; }
+
+    /* Summary Cards */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .stat-card .label { font-size: 12px; color: var(--muted); }
+    .stat-card .value { font-size: 26px; font-weight: 800; margin-top: 6px; }
+    .stat-card .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .text-success { color: var(--success); }
+    .text-warn { color: var(--warn); }
+    .text-danger { color: #f87171; }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      white-space: nowrap;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* Panel */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .chip.active { background: rgba(59, 130, 246, 0.2); border-color: var(--primary); color: #93c5fd; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .badge-active { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .badge-warn { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .badge-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .badge-never { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .badge-admin { background: rgba(250, 204, 21, 0.2); color: #fde047; }
+    .badge-subadmin { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
+
+    /* Bar chart */
+    .bar-list { display: flex; flex-direction: column; gap: 10px; }
+    .bar-row { cursor: pointer; padding: 6px 8px; border-radius: 10px; }
+    .bar-row:hover { background: rgba(255, 255, 255, 0.04); }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+    .bar-track { height: 8px; background: #0b1220; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #60a5fa); border-radius: 999px; }
+
+    /* Voice room */
+    .vr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .kv-list { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+    .kv-item { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(51, 65, 85, 0.6); }
+    .kv-item span:first-child { color: var(--muted); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .modal h3 { margin: 0 0 14px; font-size: 17px; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      border: 1px solid var(--primary);
+      color: var(--text);
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      z-index: 100;
+    }
+    .empty { text-align: center; padding: 32px 12px; color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+
+  <!-- 로그인 화면 -->
+  <div id="loginView" class="login-wrap">
+    <div class="login-card">
+      <h1>🎮 오픈채팅 봇 관리</h1>
+      <p>관리자 비밀번호를 입력해 접속하세요.<br/>(Railway <code>ADMIN_SETUP_PASSWORD</code> 또는 <code>DASHBOARD_PASSWORD</code>)</p>
+      <form id="loginForm">
+        <div class="form-group">
+          <input id="loginPassword" type="password" class="w-full" placeholder="관리자 비밀번호 입력" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn-primary w-full" style="justify-content:center; padding:11px;">로그인</button>
+        <p id="loginError" class="text-danger hidden" style="margin-top:10px; font-size:13px;"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- 메인 대시보드 -->
+  <div id="appView" class="container hidden">
+    <header>
+      <div class="brand">
+        <h1>🎮 오픈채팅 활동 · 보이스룸 대시보드</h1>
+        <div class="sub" id="roomInfo">구인방 / 본방 연동 중</div>
+      </div>
+      <div class="header-actions">
+        <button onclick="refreshAll()">🔄 새로고침</button>
+        <button class="btn-danger" onclick="logout()">로그아웃</button>
+      </div>
+    </header>
+
+    <!-- 요약 카드 -->
+    <section class="summary-grid">
+      <div class="stat-card">
+        <div class="label">구인방 추적 인원</div>
+        <div class="value" id="statTotal">-</div>
+        <div class="hint">최근 30일 게임 기록 <span id="statGames30">-</span>건</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">최근 7일 게임 활동</div>
+        <div class="value text-success" id="statActive7">-</div>
+        <div class="hint">구인/게임 기록 있는 인원</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">7일+ 게임 미활동</div>
+        <div class="value text-danger" id="statInactive7">-</div>
+        <div class="hint">미참여 포함 점검 대상</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">🎙️ 본방 48시간 자동 보이스룸</div>
+        <div class="value" style="font-size:19px; margin-top:10px;" id="statVrRemain">-</div>
+        <div class="hint" id="statVrNext">다음 예정: -</div>
+      </div>
+    </section>
+
+    <!-- 탭 -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="members" onclick="switchTab('members')">👥 활동 / 미활동 현황</button>
+      <button class="tab-btn" data-tab="games" onclick="switchTab('games')">🕹️ 게임 기록 & 통계</button>
+      <button class="tab-btn" data-tab="voiceroom" onclick="switchTab('voiceroom')">🎙️ 본방 보이스룸</button>
+      <button class="tab-btn" data-tab="admins" onclick="switchTab('admins')">👑 관리자 / 부관리자</button>
+    </nav>
+
+    <!-- 탭 1: 활동 / 미활동 현황 -->
+    <section id="tab-members">
+      <div class="panel">
+        <div class="toolbar">
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <select id="basisSelect" onchange="loadOverview()">
+              <option value="game">기준: 게임 활동 (추천)</option>
+              <option value="chat">기준: 채팅 활동</option>
+            </select>
+            <input id="searchInput" type="search" placeholder="닉네임 / 게임 검색..." oninput="debouncedLoadOverview()" />
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button class="btn-primary" onclick="openAddGameModal()">+ 게임 기록 추가</button>
+            <button onclick="openAddMemberModal()">+ 멤버 등록</button>
+            <a class="btn" href="/api/dashboard/export.csv">📥 엑셀(CSV)</a>
+          </div>
+        </div>
+
+        <div class="filter-chips" style="margin-bottom:14px;">
+          <button class="chip active" data-days="0" data-never="false" onclick="setFilter(this)">전체</button>
+          <button class="chip" data-days="0" data-never="true" onclick="setFilter(this)">게임 미참여만</button>
+          <button class="chip" data-days="3" data-never="false" onclick="setFilter(this)">3일+ 미활동</button>
+          <button class="chip" data-days="7" data-never="false" onclick="setFilter(this)">7일+ 미활동</button>
+          <button class="chip" data-days="14" data-never="false" onclick="setFilter(this)">14일+ 미활동</button>
+          <button class="chip" data-days="30" data-never="false" onclick="setFilter(this)">30일+ 미활동</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>닉네임</th>
+                <th>상태</th>
+                <th>마지막 게임 활동</th>
+                <th>최근 게임</th>
+                <th>누적 게임</th>
+                <th>마지막 채팅</th>
+                <th>관리</th>
+              </tr>
+            </thead>
+            <tbody id="membersTbody">
+              <tr><td colspan="7" class="empty">불러오는 중...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 2: 게임 기록 & 통계 -->
+    <section id="tab-games" class="hidden">
+      <div class="vr-grid">
+        <div class="panel">
+          <div class="toolbar">
+            <h3 style="margin:0; font-size:16px;">📊 게임별 인기 순위</h3>
+            <select id="gameDaysSelect" onchange="loadGames()">
+              <option value="7">최근 7일</option>
+              <option value="30" selected>최근 30일</option>
+              <option value="0">전체 기간</option>
+            </select>
+          </div>
+          <div id="gameStatsBars" class="bar-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="toolbar">
+            <h3 style="margin:0; font-size:16px;">📝 게임 기록 로그 <span id="gameFilterTag" style="font-size:12px; color:#93c5fd;"></span></h3>
+            <button id="clearGameFilterBtn" class="btn-sm hidden" onclick="clearGameFilter()">필터 해제</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>시간</th>
+                  <th>닉네임</th>
+                  <th>게임</th>
+                  <th>구분</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="gamesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 3: 본방 보이스룸 -->
+    <section id="tab-voiceroom" class="hidden">
+      <div class="vr-grid">
+        <div class="panel">
+          <h3 style="margin:0 0 14px; font-size:16px;">🎙️ 현재 보이스룸 상태</h3>
+          <div class="kv-list">
+            <div class="kv-item"><span>자동 개설</span><strong id="vrAutoText">-</strong></div>
+            <div class="kv-item"><span>자동 주기</span><strong id="vrIntervalText">-</strong></div>
+            <div class="kv-item"><span>마지막 개설</span><strong id="vrLastAt">-</strong></div>
+            <div class="kv-item"><span>개설자</span><strong id="vrLastBy">-</strong></div>
+            <div class="kv-item"><span>다음 자동 개설</span><strong id="vrNextAt">-</strong></div>
+            <div class="kv-item"><span>남은 시간</span><strong class="text-success" id="vrRemain">-</strong></div>
+            <div class="kv-item"><span>MacroDroid 웹훅</span><strong id="vrWebhook">-</strong></div>
+            <div class="kv-item"><span>최근 실행 결과</span><span id="vrLastStatus" style="font-size:13px;">-</span></div>
+          </div>
+          <div style="margin-top:18px;">
+            <button class="btn-kakao w-full" style="justify-content:center; padding:12px; font-size:15px;" onclick="triggerVoiceRoom()">
+              🎙️ 지금 바로 보이스룸 열기 (48시간 리셋)
+            </button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin:0 0 14px; font-size:16px;">⏰ 48시간 자동 개설 설정</h3>
+          <p style="color:var(--muted); font-size:13px; margin-top:0;">
+            마지막 보이스룸 개설 시각으로부터 설정한 시간이 지나면, Railway 서버가 자동으로 갤럭시 공기계(MacroDroid)에 보이스룸 개설 신호를 보냅니다.
+          </p>
+          <div class="form-group">
+            <label>자동 개설 사용 여부</label>
+            <select id="vrAutoSelect" class="w-full">
+              <option value="true">켜기 (ON)</option>
+              <option value="false">끄기 (OFF)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>자동 개설 주기 (시간 단위, 기본 48시간)</label>
+            <input id="vrIntervalInput" type="number" min="1" max="168" value="48" class="w-full" />
+          </div>
+          <button class="btn-primary w-full" style="justify-content:center; padding:11px;" onclick="saveVoiceRoomConfig()">설정 저장</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 4: 관리자 / 부관리자 -->
+    <section id="tab-admins" class="hidden">
+      <div class="panel">
+        <h3 style="margin:0 0 6px; font-size:16px;">👑 등록된 관리자 / 부관리자</h3>
+        <p style="color:var(--muted); font-size:13px; margin:0 0 14px;">
+          여기에 등록된 사람만 본방에서 <code>/보이스룸</code> 명령어를 사용할 수 있습니다. (프로필 해시 기반 사칭 방지)
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>닉네임</th>
+                <th>권한</th>
+                <th>프로필 해시</th>
+                <th>변경</th>
+              </tr>
+            </thead>
+            <tbody id="adminsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin:0 0 6px; font-size:16px;">📋 채팅 감지된 멤버 목록 (원클릭 권한 지정)</h3>
+        <p style="color:var(--muted); font-size:13px; margin:0 0 14px;">
+          본방이나 구인방에서 채팅을 1회 이상 친 유저가 자동으로 표시됩니다. 카톡방에 명령어 칠 필요 없이 여기서 버튼만 누르세요!
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>닉네임</th>
+                <th>감지 방</th>
+                <th>현재 권한</th>
+                <th>마지막 활동</th>
+                <th>권한 지정</th>
+              </tr>
+            </thead>
+            <tbody id="candidatesTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 모달: 게임 기록 수동 추가 -->
+  <div id="addGameModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>+ 게임 기록 수동 추가</h3>
+      <div class="form-group">
+        <label>닉네임</label>
+        <input id="manualGameNick" class="w-full" placeholder="예: 철수" />
+      </div>
+      <div class="form-group">
+        <label>게임 이름</label>
+        <input id="manualGameName" class="w-full" placeholder="예: 오버워치, 리썰 컴퍼니" />
+      </div>
+      <div class="form-group">
+        <label>카테고리</label>
+        <select id="manualGameCat" class="w-full">
+          <option value="고정">고정 (오버워치/롤/배그/발로란트)</option>
+          <option value="스팀">스팀</option>
+          <option value="기타">기타</option>
+          <option value="수동" selected>수동</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button onclick="closeModals()">취소</button>
+        <button class="btn-primary" onclick="submitManualGame()">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 멤버 수동 등록 -->
+  <div id="addMemberModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>+ 구인방 멤버 수동 등록</h3>
+      <p style="color:var(--muted); font-size:13px; margin-top:0;">
+        봇 설치 전부터 있던 기존 멤버를 미리 올려두면 미활동 추적에 바로 포함됩니다.
+      </p>
+      <div class="form-group">
+        <label>닉네임</label>
+        <input id="manualMemberNick" class="w-full" placeholder="오픈채팅 닉네임" />
+      </div>
+      <div class="modal-actions">
+        <button onclick="closeModals()">취소</button>
+        <button class="btn-primary" onclick="submitManualMember()">등록</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 닉네임 변경/통합 -->
+  <div id="renameModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>✏️ 닉네임 변경 / 기록 통합</h3>
+      <div class="form-group">
+        <label>기존 닉네임</label>
+        <input id="renameOld" class="w-full" readonly />
+      </div>
+      <div class="form-group">
+        <label>새 닉네임 (이미 있는 닉네임이면 기록이 합쳐집니다)</label>
+        <input id="renameNew" class="w-full" placeholder="변경된 닉네임 입력" />
+      </div>
+      <div class="modal-actions">
+        <button onclick="closeModals()">취소</button>
+        <button class="btn-primary" onclick="submitRename()">변경</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const state = {
+      tab: "members",
+      minInactiveDays: 0,
+      onlyNeverPlayed: false,
+      gameFilterNick: "",
+      gameFilterName: "",
+      debounceTimer: null,
+    };
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add("hidden"), 3000);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      if (res.status === 401 && !url.includes("/api/auth/")) {
+        showLogin();
+        throw new Error("인증 만료");
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "요청 실패");
+      return data;
+    }
+
+    function showLogin() {
+      document.getElementById("loginView").classList.remove("hidden");
+      document.getElementById("appView").classList.add("hidden");
+    }
+    function showApp() {
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("appView").classList.remove("hidden");
+      refreshAll();
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = document.getElementById("loginPassword").value;
+      const errEl = document.getElementById("loginError");
+      errEl.classList.add("hidden");
+      try {
+        await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: pw }) });
+        document.getElementById("loginPassword").value = "";
+        showApp();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      }
+    });
+
+    async function logout() {
+      await api("/api/auth/logout", { method: "POST" });
+      showLogin();
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      ["members", "games", "voiceroom", "admins"].forEach((t) => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      });
+      if (tab === "members") loadOverview();
+      if (tab === "games") loadGames();
+      if (tab === "voiceroom") loadVoiceRoom();
+      if (tab === "admins") loadAdmins();
+    }
+
+    function setFilter(btn) {
+      document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.minInactiveDays = Number(btn.dataset.days || 0);
+      state.onlyNeverPlayed = btn.dataset.never === "true";
+      loadOverview();
+    }
+
+    function debouncedLoadOverview() {
+      clearTimeout(state.debounceTimer);
+      state.debounceTimer = setTimeout(loadOverview, 220);
+    }
+
+    async function loadOverview() {
+      const basis = document.getElementById("basisSelect").value;
+      const q = document.getElementById("searchInput").value.trim();
+      const params = new URLSearchParams({
+        basis,
+        min_inactive_days: String(state.minInactiveDays),
+        only_never_played: String(state.onlyNeverPlayed),
+        q,
+      });
+      const data = await api("/api/dashboard/overview?" + params.toString());
+
+      document.getElementById("roomInfo").textContent =
+        `구인방: ${data.summary.recruit_room_name} (${data.summary.silent_recruit_mode ? "무응답 자동기록" : "답장모드"}) · 본방: ${data.summary.main_room_name}`;
+      document.getElementById("statTotal").textContent = `${data.summary.total_members}명`;
+      document.getElementById("statGames30").textContent = data.summary.total_games_30d;
+      document.getElementById("statActive7").textContent = `${data.summary.active_7d_game}명`;
+      document.getElementById("statInactive7").textContent = `${data.summary.inactive_7d_game}명`;
+      document.getElementById("statVrRemain").textContent = data.voiceroom.auto_enabled ? data.voiceroom.remaining_text : "자동 OFF";
+      document.getElementById("statVrNext").textContent = `다음 예정: ${data.voiceroom.next_auto_open_at}`;
+
+      const tbody = document.getElementById("membersTbody");
+      if (!data.members.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty">조건에 맞는 멤버가 없습니다.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = data.members.map((m) => {
+        const badgeCls = "badge-" + m.status;
+        return `
+          <tr>
+            <td><strong>${esc(m.nickname)}</strong></td>
+            <td><span class="badge ${badgeCls}">${esc(m.status_label)}</span></td>
+            <td>
+              <div>${esc(m.last_game_elapsed)}</div>
+              <div style="font-size:11.5px; color:var(--muted);">${esc(m.last_game_at)}</div>
+            </td>
+            <td>${esc(m.last_game_name)}</td>
+            <td><strong>${m.game_count}</strong>회</td>
+            <td>
+              <div>${esc(m.last_chat_elapsed)}</div>
+              <div style="font-size:11.5px; color:var(--muted);">${esc(m.last_chat_at)} (${m.message_count}회)</div>
+            </td>
+            <td>
+              <button class="btn-sm" onclick="inspectMemberGames('${esc(m.nickname)}')">기록</button>
+              <button class="btn-sm" onclick="openRenameModal('${esc(m.nickname)}')">닉변</button>
+              <button class="btn-sm btn-danger" onclick="deleteMember('${esc(m.nickname)}')">삭제</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function inspectMemberGames(nickname) {
+      state.gameFilterNick = nickname;
+      state.gameFilterName = "";
+      switchTab("games");
+    }
+
+    function filterByGameName(gameName) {
+      state.gameFilterName = gameName;
+      state.gameFilterNick = "";
+      loadGames();
+    }
+
+    function clearGameFilter() {
+      state.gameFilterNick = "";
+      state.gameFilterName = "";
+      loadGames();
+    }
+
+    async function loadGames() {
+      const days = document.getElementById("gameDaysSelect").value;
+      const params = new URLSearchParams({
+        days,
+        nickname: state.gameFilterNick,
+        game_name: state.gameFilterName,
+      });
+      const data = await api("/api/dashboard/games?" + params.toString());
+
+      const tag = document.getElementById("gameFilterTag");
+      const clearBtn = document.getElementById("clearGameFilterBtn");
+      if (state.gameFilterNick) {
+        tag.textContent = `(유저: ${state.gameFilterNick})`;
+        clearBtn.classList.remove("hidden");
+      } else if (state.gameFilterName) {
+        tag.textContent = `(게임: ${state.gameFilterName})`;
+        clearBtn.classList.remove("hidden");
+      } else {
+        tag.textContent = "";
+        clearBtn.classList.add("hidden");
+      }
+
+      const bars = document.getElementById("gameStatsBars");
+      if (!data.stats.length) {
+        bars.innerHTML = `<div class="empty">기록된 게임이 없습니다.</div>`;
+      } else {
+        const maxCnt = data.stats[0].count || 1;
+        bars.innerHTML = data.stats.map((s) => `
+          <div class="bar-row" onclick="filterByGameName('${esc(s.game_name)}')">
+            <div class="bar-meta"><span>${esc(s.game_name)}</span><strong>${s.count}회</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.max(8, (s.count / maxCnt) * 100)}%"></div></div>
+          </div>
+        `).join("");
+      }
+
+      const tbody = document.getElementById("gamesTbody");
+      if (!data.records.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty">게임 기록이 없습니다.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = data.records.map((r) => `
+        <tr>
+          <td style="font-size:12px; color:var(--muted);">${esc(r.recorded_at)}</td>
+          <td><strong>${esc(r.nickname)}</strong></td>
+          <td>${esc(r.game_name)}</td>
+          <td><span class="badge badge-never">${esc(r.category)}</span></td>
+          <td><button class="btn-sm btn-danger" onclick="deleteGameRecord(${r.id})">삭제</button></td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadVoiceRoom() {
+      const vr = await api("/api/dashboard/voiceroom");
+      renderVoiceRoom(vr);
+    }
+
+    function renderVoiceRoom(vr) {
+      document.getElementById("vrAutoText").textContent = vr.auto_enabled ? "ON (사용 중)" : "OFF (꺼짐)";
+      document.getElementById("vrIntervalText").textContent = `${vr.interval_hours}시간`;
+      document.getElementById("vrLastAt").textContent = vr.last_opened_at || "없음";
+      document.getElementById("vrLastBy").textContent = vr.last_opened_by || "-";
+      document.getElementById("vrNextAt").textContent = vr.next_auto_open_at || "미예약";
+      document.getElementById("vrRemain").textContent = vr.remaining_text;
+      document.getElementById("vrWebhook").textContent = vr.webhook_configured ? "✅ 연결됨" : "⚠️ 미설정 (Railway 환경변수 확인)";
+      document.getElementById("vrLastStatus").textContent = vr.last_trigger_status;
+      document.getElementById("vrAutoSelect").value = String(vr.auto_enabled);
+      document.getElementById("vrIntervalInput").value = vr.interval_hours;
+    }
+
+    async function triggerVoiceRoom() {
+      if (!confirm("지금 본방 보이스룸을 개설하고 48시간 타이머를 리셋할까요?")) return;
+      try {
+        const res = await api("/api/dashboard/voiceroom/open", { method: "POST" });
+        renderVoiceRoom(res.voiceroom);
+        showToast(res.ok ? "🎙️ 보이스룸 개설 신호를 보냈습니다!" : `⚠️ ${res.message}`);
+        loadOverview();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function saveVoiceRoomConfig() {
+      const auto_enabled = document.getElementById("vrAutoSelect").value === "true";
+      const interval_hours = Number(document.getElementById("vrIntervalInput").value || 48);
+      try {
+        const res = await api("/api/dashboard/voiceroom/config", {
+          method: "POST",
+          body: JSON.stringify({ auto_enabled, interval_hours }),
+        });
+        renderVoiceRoom(res.voiceroom);
+        showToast("✅ 자동 보이스룸 설정을 저장했습니다.");
+        loadOverview();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function loadAdmins() {
+      const data = await api("/api/dashboard/admins");
+      const aBody = document.getElementById("adminsTbody");
+      if (!data.admins.length) {
+        aBody.innerHTML = `<tr><td colspan="4" class="empty">등록된 관리자가 없습니다. 아래 멤버 목록에서 지정해 주세요.</td></tr>`;
+      } else {
+        aBody.innerHTML = data.admins.map((a) => `
+          <tr>
+            <td><strong>${esc(a.nickname)}</strong></td>
+            <td><span class="badge ${a.role === "admin" ? "badge-admin" : "badge-subadmin"}">${a.role === "admin" ? "관리자" : "부관리자"}</span></td>
+            <td style="font-size:12px; color:var(--muted);">${esc(a.profile_hash)}</td>
+            <td>
+              <button class="btn-sm btn-danger" onclick="updateRole('${esc(a.nickname)}', '${esc(a.profile_hash)}', 'member')">권한 해제</button>
+            </td>
+          </tr>
+        `).join("");
+      }
+
+      const cBody = document.getElementById("candidatesTbody");
+      if (!data.candidates.length) {
+        cBody.innerHTML = `<tr><td colspan="5" class="empty">아직 카톡방에서 채팅이 감지된 멤버가 없습니다.</td></tr>`;
+      } else {
+        cBody.innerHTML = data.candidates.map((c) => `
+          <tr>
+            <td><strong>${esc(c.nickname)}</strong></td>
+            <td>${esc(c.room_name)}</td>
+            <td><span class="badge ${c.role === "admin" ? "badge-admin" : c.role === "subadmin" ? "badge-subadmin" : "badge-never"}">${c.role === "admin" ? "관리자" : c.role === "subadmin" ? "부관리자" : "일반"}</span></td>
+            <td style="font-size:12px; color:var(--muted);">${esc(c.last_active_at)}</td>
+            <td>
+              <button class="btn-sm" onclick="updateRole('${esc(c.nickname)}', '${esc(c.profile_hash)}', 'admin')">관리자</button>
+              <button class="btn-sm" onclick="updateRole('${esc(c.nickname)}', '${esc(c.profile_hash)}', 'subadmin')">부관리자</button>
+              ${c.role !== "member" ? `<button class="btn-sm btn-danger" onclick="updateRole('${esc(c.nickname)}', '${esc(c.profile_hash)}', 'member')">해제</button>` : ""}
+            </td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    async function updateRole(nickname, profile_hash, role) {
+      try {
+        const res = await api("/api/dashboard/admins/role", {
+          method: "POST",
+          body: JSON.stringify({ nickname, profile_hash, role }),
+        });
+        showToast(res.message);
+        loadAdmins();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    // Modals & CRUD
+    function closeModals() {
+      ["addGameModal", "addMemberModal", "renameModal"].forEach((id) =>
+        document.getElementById(id).classList.add("hidden")
+      );
+    }
+    function openAddGameModal() {
+      document.getElementById("manualGameNick").value = "";
+      document.getElementById("manualGameName").value = "";
+      document.getElementById("addGameModal").classList.remove("hidden");
+    }
+    function openAddMemberModal() {
+      document.getElementById("manualMemberNick").value = "";
+      document.getElementById("addMemberModal").classList.remove("hidden");
+    }
+    function openRenameModal(oldNick) {
+      document.getElementById("renameOld").value = oldNick;
+      document.getElementById("renameNew").value = "";
+      document.getElementById("renameModal").classList.remove("hidden");
+    }
+
+    async function submitManualGame() {
+      const nickname = document.getElementById("manualGameNick").value.trim();
+      const game_name = document.getElementById("manualGameName").value.trim();
+      const category = document.getElementById("manualGameCat").value;
+      if (!nickname || !game_name) return showToast("닉네임과 게임 이름을 입력해 주세요.");
+      try {
+        await api("/api/dashboard/games", {
+          method: "POST",
+          body: JSON.stringify({ nickname, game_name, category }),
+        });
+        closeModals();
+        showToast("✅ 게임 기록을 추가했습니다.");
+        refreshAll();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function submitManualMember() {
+      const nickname = document.getElementById("manualMemberNick").value.trim();
+      if (!nickname) return showToast("닉네임을 입력해 주세요.");
+      try {
+        await api("/api/dashboard/members", {
+          method: "POST",
+          body: JSON.stringify({ nickname }),
+        });
+        closeModals();
+        showToast("✅ 멤버를 등록했습니다.");
+        loadOverview();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function submitRename() {
+      const old_nick = document.getElementById("renameOld").value.trim();
+      const new_nick = document.getElementById("renameNew").value.trim();
+      if (!new_nick) return showToast("새 닉네임을 입력해 주세요.");
+      try {
+        const res = await api("/api/dashboard/members/rename", {
+          method: "POST",
+          body: JSON.stringify({ old_nick, new_nick }),
+        });
+        closeModals();
+        showToast("✅ " + res.message);
+        refreshAll();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function deleteMember(nickname) {
+      if (!confirm(`'${nickname}' 님을 추적 목록에서 삭제할까요?`)) return;
+      try {
+        await api(`/api/dashboard/members/${encodeURIComponent(nickname)}`, { method: "DELETE" });
+        showToast("🗑️ 삭제했습니다.");
+        loadOverview();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function deleteGameRecord(id) {
+      if (!confirm("이 게임 기록을 삭제할까요?")) return;
+      try {
+        await api(`/api/dashboard/games/${id}`, { method: "DELETE" });
+        showToast("🗑️ 게임 기록을 삭제했습니다.");
+        loadGames();
+        loadOverview();
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    function refreshAll() {
+      loadOverview();
+      if (state.tab === "games") loadGames();
+      if (state.tab === "voiceroom") loadVoiceRoom();
+      if (state.tab === "admins") loadAdmins();
+    }
+
+    // 초기 인증 체크
+    (async () => {
+      try {
+        const res = await api("/api/auth/me");
+        if (res.authenticated) showApp();
+        else showLogin();
+      } catch {
+        showLogin();
+      }
+    })();
+  </script>
+</body>
+</html>
