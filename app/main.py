@@ -351,6 +351,8 @@ def create_app(
         status: str = Query(default="all", pattern="^(all|active|ended)$"),
         game: str = Query(default=""),
         member: str = Query(default=""),
+        month: str = Query(default=""),
+        date: str = Query(default=""),
         limit: int = Query(default=80, ge=1, le=300),
     ):
         with SessionLocal() as db:
@@ -360,6 +362,8 @@ def create_app(
                 status=status,
                 game_q=game,
                 member_q=member,
+                month=month,
+                date_str=date,
                 limit=limit,
             )
 

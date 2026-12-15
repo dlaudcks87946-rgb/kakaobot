@@ -469,3 +469,13 @@ def test_party_lifecycle_join_leave_jjong_and_companions(tmp_path):
         end_res = client.post(f"/api/dashboard/parties/{ow_party['id']}/end")
         assert end_res.status_code == 200
         assert client.get("/api/dashboard/parties", params={"status": "active"}).json()["summary"]["active_count"] == 0
+
+        # 월간 캘린더 날짜별 개수 집계 & 날짜 클릭 필터 검증 (t0 = 2026-12-15 13:00 UTC = 22:00 KST)
+        cal_res = client.get("/api/dashboard/parties", params={"month": "2026-12", "date": "2026-12-15"}).json()
+        assert cal_res["calendar"]["year"] == 2026
+        assert cal_res["calendar"]["month"] == 12
+        assert cal_res["calendar"]["days"]["2026-12-15"]["total"] == 3
+        assert len(cal_res["parties"]) == 3
+
+        empty_day = client.get("/api/dashboard/parties", params={"month": "2026-12", "date": "2026-12-14"}).json()
+        assert len(empty_day["parties"]) == 0

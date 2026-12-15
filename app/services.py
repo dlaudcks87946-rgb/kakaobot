@@ -1191,15 +1191,27 @@ def list_parties_data(
     status: str = "all",  # "all" | "active" | "ended"
     game_q: str = "",
     member_q: str = "",
+    month: str = "",  # "YYYY-MM"
+    date_str: str = "",  # "YYYY-MM-DD"
     limit: int = 80,
     now: datetime | None = None,
 ) -> dict:
     ts = now or utc_now()
+    kst_now = to_kst(ts) or ts
+    cal_year, cal_month = kst_now.year, kst_now.month
+    if month and len(month) == 7 and month[4] == "-":
+        try:
+            y_val, m_val = int(month[:4]), int(month[5:7])
+            if 2000 <= y_val <= 2100 and 1 <= m_val <= 12:
+                cal_year, cal_month = y_val, m_val
+        except ValueError:
+            pass
+
     all_room_parties = db.scalars(
         select(GameParty)
         .where(GameParty.room_name == settings.recruit_room_name)
         .order_by(GameParty.started_at.desc(), GameParty.id.desc())
-        .limit(300)
+        .limit(1000)
     ).all()
 
     active_count = sum(1 for p in all_room_parties if p.status == "active")
@@ -1207,14 +1219,17 @@ def list_parties_data(
 
     gq = game_q.strip().lower()
     mq = member_q.strip().lower()
+    dq = date_str.strip()
 
-    # 동료(같이 게임한 사람) 통계 계산
+    # 동료(같이 게임한 사람) 통계 & 월간 캘린더 날짜별 집계
     companion_counts: Counter[str] = Counter()
     companion_games: dict[str, Counter[str]] = defaultdict(Counter)
     pair_counts: Counter[tuple[str, str]] = Counter()
     pair_games: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
 
+    calendar_days: dict[str, dict] = {}
     filtered_parties: list[GameParty] = []
+
     for p in all_room_parties:
         all_members = _load_str_list(p.all_members_json)
         if len(all_members) >= 2:
@@ -1240,6 +1255,27 @@ def list_parties_data(
             searchable = all_members + cur_members + wait_members + [p.created_by, p.ended_by]
             if not any(mq in s.lower() for s in searchable if s):
                 continue
+
+        start_kst = to_kst(ensure_utc(p.started_at))
+        p_date = start_kst.strftime("%Y-%m-%d") if start_kst else ""
+
+        # 요청한 월(YYYY-MM)에 해당하는 날짜별 카운트 집계 (검색/상태 필터 반영)
+        if start_kst and start_kst.year == cal_year and start_kst.month == cal_month:
+            day_bucket = calendar_days.get(p_date)
+            if day_bucket is None:
+                day_bucket = {"total": 0, "active": 0, "ended": 0, "games": []}
+                calendar_days[p_date] = day_bucket
+            day_bucket["total"] += 1
+            if p.status == "active":
+                day_bucket["active"] += 1
+            else:
+                day_bucket["ended"] += 1
+            if p.game_name not in day_bucket["games"]:
+                day_bucket["games"].append(p.game_name)
+
+        if dq and p_date != dq:
+            continue
+
         filtered_parties.append(p)
 
     filtered_parties = filtered_parties[:limit]
@@ -1272,6 +1308,7 @@ def list_parties_data(
         left_m = [m for m in all_m if m not in cur]
 
         start_utc = ensure_utc(p.started_at)
+        start_kst = to_kst(start_utc) if start_utc else None
         end_utc = ensure_utc(p.ended_at)
         if start_utc and end_utc:
             duration_text = format_duration(end_utc - start_utc)
@@ -1293,6 +1330,7 @@ def list_parties_data(
                 "all_members": all_m,
                 "left_members": left_m,
                 "waitlist": wait,
+                "started_date": start_kst.strftime("%Y-%m-%d") if start_kst else "",
                 "started_at": format_kst(start_utc),
                 "ended_at": format_kst(end_utc) if end_utc else None,
                 "ended_by": p.ended_by or "-",
@@ -1326,6 +1364,12 @@ def list_parties_data(
             "ended_count": ended_count,
             "total_count": active_count + ended_count,
         },
+        "calendar": {
+            "year": cal_year,
+            "month": cal_month,
+            "days": calendar_days,
+        },
+        "selected_date": dq or None,
         "parties": serialized,
         "companions": companions,
         "companion_mode": "member" if mq else "pairs",

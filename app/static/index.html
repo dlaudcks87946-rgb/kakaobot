@@ -572,6 +572,148 @@
     .tl-dot.create { background: var(--primary); }
     .tl-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; min-width: 110px; }
 
+    /* Monthly Party Calendar */
+    .cal-layout {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .cal-card {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+    }
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .cal-month-title {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      margin-bottom: 6px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .cal-weekdays div:first-child { color: var(--danger); }
+    .cal-weekdays div:last-child { color: var(--primary); }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+    }
+    .cal-cell {
+      min-height: 76px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 7px 6px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: all 0.14s ease;
+      text-align: left;
+    }
+    .cal-cell:hover {
+      border-color: var(--primary);
+      background: #f8fbff;
+      transform: translateY(-1px);
+    }
+    .cal-cell.empty-cell {
+      background: transparent;
+      border-color: transparent;
+      cursor: default;
+      pointer-events: none;
+    }
+    .cal-cell.is-today {
+      box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.35);
+    }
+    .cal-cell.has-parties {
+      background: #ffffff;
+      border-color: #cbd5e1;
+    }
+    .cal-cell.selected {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+    }
+    .cal-day-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .cal-cell.sun .cal-day-num { color: var(--danger); }
+    .cal-cell.sat .cal-day-num { color: var(--primary); }
+    .cal-cell.selected .cal-day-num { color: #fff; }
+    .cal-live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      flex-shrink: 0;
+    }
+    .cal-cell.selected .cal-live-dot { background: #86efac; }
+    .cal-count-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      background: var(--primary-soft);
+      color: var(--primary);
+      width: fit-content;
+    }
+    .cal-cell.selected .cal-count-pill {
+      background: rgba(255, 255, 255, 0.24);
+      color: #fff;
+    }
+    .cal-game-preview {
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 3px;
+    }
+    .cal-cell.selected .cal-game-preview { color: rgba(255, 255, 255, 0.86); }
+    .detail-panel {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      max-height: 680px;
+      overflow-y: auto;
+    }
+    .detail-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .detail-head h3 { margin: 0; font-size: 15.5px; font-weight: 800; }
+
     /* Voice Room Hero */
     .vr-hero {
       background: linear-gradient(135deg, #0f172a, #1e293b);
@@ -643,6 +785,9 @@
     @media (max-width: 900px) {
       .kpi-grid { grid-template-columns: repeat(2, 1fr); }
       .two-col { grid-template-columns: 1fr; }
+      .cal-layout { grid-template-columns: 1fr; }
+      .detail-panel { max-height: none; }
+      .cal-cell { min-height: 62px; padding: 5px 4px; }
       .slide-sheet { padding: 22px 18px; border-radius: 18px; }
       .slide-title { font-size: 20px; }
     }
@@ -797,14 +942,14 @@
     </section>
 
     <!-- ==========================================
-         SLIDE 02 : 파티 · 쫑 타임라인
+         SLIDE 02 : 파티 · 쫑 타임라인 (캘린더형)
     ========================================== -->
     <section id="tab-parties" class="slide-sheet hidden">
       <div class="slide-header">
         <div>
-          <div class="slide-kicker">SLIDE 02 · PARTY & COMPANIONS</div>
-          <h2 class="slide-title">게임 파티 · 합류/이탈 · 쫑 타임라인</h2>
-          <p class="slide-desc">누구랑 누가 어떤 게임을 함께했고, 언제 합류·이탈·쫑 되었는지 시간순으로 확인합니다.</p>
+          <div class="slide-kicker">SLIDE 02 · PARTY CALENDAR &amp; TIMELINE</div>
+          <h2 class="slide-title">게임 파티 캘린더 · 합류/이탈 · 쫑 상세</h2>
+          <p class="slide-desc">캘린더에서 날짜를 클릭하면 그날 열린 게임 파티와 참여자·합류/이탈·쫑 타임라인을 자세히 볼 수 있습니다.</p>
         </div>
         <div class="slide-actions">
           <input id="partyGameSearch" type="search" placeholder="게임명 (롤, 오버워치...)" oninput="debouncedLoadParties()" />
@@ -826,8 +971,36 @@
         <div id="companionList" class="companion-grid"></div>
       </div>
 
-      <div id="partiesList">
-        <div class="empty">파티 기록을 불러오는 중...</div>
+      <div class="cal-layout">
+        <!-- 왼쪽: 월간 캘린더 -->
+        <div class="cal-card">
+          <div class="cal-header">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button class="btn-sm" onclick="changePartyMonth(-1)">◀</button>
+              <span class="cal-month-title" id="calMonthTitle">2026년 12월</span>
+              <button class="btn-sm" onclick="changePartyMonth(1)">▶</button>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="badge badge-subadmin" id="calMonthTotal">이번 달 0개</span>
+              <button class="btn-sm" onclick="jumpPartyToday()">오늘</button>
+            </div>
+          </div>
+          <div class="cal-weekdays">
+            <div>일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div>토</div>
+          </div>
+          <div id="partyCalendarGrid" class="cal-grid"></div>
+        </div>
+
+        <!-- 오른쪽: 선택한 날짜 상세 타임라인 -->
+        <div id="partyDetailPanel" class="detail-panel">
+          <div class="detail-head">
+            <h3 id="partyDetailTitle">📋 전체 최근 파티</h3>
+            <button id="showAllDatesBtn" class="btn-sm hidden" onclick="clearSelectedPartyDate()">전체 날짜 보기</button>
+          </div>
+          <div id="partiesList">
+            <div class="empty">파티 기록을 불러오는 중...</div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1065,6 +1238,12 @@
 
   <script>
     const SLIDE_ORDER = ["members", "parties", "games", "voiceroom", "admins"];
+    function getKstTodayParts() {
+      const now = new Date();
+      const kst = new Date(now.getTime() + (9 * 60 + now.getTimezoneOffset()) * 60000);
+      return { year: kst.getFullYear(), month: kst.getMonth() + 1, day: kst.getDate() };
+    }
+    const _initKst = getKstTodayParts();
     const state = {
       tab: "members",
       minInactiveDays: 0,
@@ -1072,6 +1251,9 @@
       gameFilterNick: "",
       gameFilterName: "",
       partyStatus: "all",
+      calYear: _initKst.year,
+      calMonth: _initKst.month,
+      selectedPartyDate: "",
       debounceTimer: null,
       partyDebounceTimer: null,
     };
@@ -1375,17 +1557,129 @@
       return `<div class="tl-row"><span class="tl-dot ${dotCls}"></span><span class="tl-time">${esc(ev.occurred_at)}</span><span>${desc}</span></div>`;
     }
 
+    function pad2(n) {
+      return String(n).padStart(2, "0");
+    }
+
+    function changePartyMonth(delta) {
+      let m = state.calMonth + delta;
+      let y = state.calYear;
+      if (m < 1) { m = 12; y -= 1; }
+      if (m > 12) { m = 1; y += 1; }
+      state.calYear = y;
+      state.calMonth = m;
+      state.selectedPartyDate = "";
+      loadParties();
+    }
+
+    function jumpPartyToday() {
+      const t = getKstTodayParts();
+      state.calYear = t.year;
+      state.calMonth = t.month;
+      state.selectedPartyDate = `${t.year}-${pad2(t.month)}-${pad2(t.day)}`;
+      loadParties();
+    }
+
+    function selectPartyDate(dateStr) {
+      state.selectedPartyDate = (state.selectedPartyDate === dateStr) ? "" : dateStr;
+      loadParties().then(() => {
+        if (state.selectedPartyDate && window.innerWidth <= 900) {
+          document.getElementById("partyDetailPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    }
+
+    function clearSelectedPartyDate() {
+      state.selectedPartyDate = "";
+      loadParties();
+    }
+
+    function renderPartyCalendar(calData) {
+      const y = calData.year;
+      const m = calData.month;
+      const daysMap = calData.days || {};
+      const today = getKstTodayParts();
+      const todayStr = `${today.year}-${pad2(today.month)}-${pad2(today.day)}`;
+
+      document.getElementById("calMonthTitle").textContent = `${y}년 ${m}월`;
+      const monthTotal = Object.values(daysMap).reduce((sum, d) => sum + (d.total || 0), 0);
+      document.getElementById("calMonthTotal").textContent = `이번 달 ${monthTotal}개`;
+
+      const firstDow = new Date(y, m - 1, 1).getDay();
+      const daysInMonth = new Date(y, m, 0).getDate();
+      const cells = [];
+
+      for (let i = 0; i < firstDow; i++) {
+        cells.push(`<div class="cal-cell empty-cell"></div>`);
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dow = (firstDow + d - 1) % 7;
+        const dStr = `${y}-${pad2(m)}-${pad2(d)}`;
+        const info = daysMap[dStr];
+        const cls = ["cal-cell"];
+        if (dow === 0) cls.push("sun");
+        if (dow === 6) cls.push("sat");
+        if (dStr === todayStr) cls.push("is-today");
+        if (info && info.total > 0) cls.push("has-parties");
+        if (state.selectedPartyDate === dStr) cls.push("selected");
+
+        const bodyHtml = info && info.total > 0
+          ? `
+            <div>
+              <div class="cal-count-pill">${info.total}개</div>
+              <div class="cal-game-preview">${esc(info.games.slice(0, 2).join(" · "))}</div>
+            </div>
+          `
+          : `<div style="height:18px;"></div>`;
+
+        cells.push(`
+          <button type="button" class="${cls.join(" ")}" onclick="selectPartyDate('${dStr}')">
+            <div class="cal-day-top">
+              <span class="cal-day-num">${d}</span>
+              ${info && info.active > 0 ? `<span class="cal-live-dot" title="진행중 파티 있음"></span>` : ""}
+            </div>
+            ${bodyHtml}
+          </button>
+        `);
+      }
+
+      document.getElementById("partyCalendarGrid").innerHTML = cells.join("");
+    }
+
     async function loadParties() {
       const game = document.getElementById("partyGameSearch").value.trim();
       const member = document.getElementById("partyMemberSearch").value.trim();
       document.getElementById("clearPartySearchBtn").classList.toggle("hidden", !game && !member);
 
-      const params = new URLSearchParams({ status: state.partyStatus, game, member });
+      const monthStr = `${state.calYear}-${pad2(state.calMonth)}`;
+      const params = new URLSearchParams({
+        status: state.partyStatus,
+        game,
+        member,
+        month: monthStr,
+        date: state.selectedPartyDate,
+      });
       const data = await api("/api/dashboard/parties?" + params.toString());
 
       document.getElementById("pCntAll").textContent = data.summary.total_count;
       document.getElementById("pCntActive").textContent = data.summary.active_count;
       document.getElementById("pCntEnded").textContent = data.summary.ended_count;
+
+      if (data.calendar) {
+        renderPartyCalendar(data.calendar);
+      }
+
+      const detailTitle = document.getElementById("partyDetailTitle");
+      const showAllBtn = document.getElementById("showAllDatesBtn");
+      if (state.selectedPartyDate) {
+        const [yy, mm, dd] = state.selectedPartyDate.split("-");
+        detailTitle.textContent = `📅 ${yy}년 ${Number(mm)}월 ${Number(dd)}일 상세 기록 (${data.parties.length}개)`;
+        showAllBtn.classList.remove("hidden");
+      } else {
+        detailTitle.textContent = `📋 전체 최근 파티 (${data.parties.length}개)`;
+        showAllBtn.classList.add("hidden");
+      }
 
       const compTitle = document.getElementById("companionTitle");
       const compList = document.getElementById("companionList");
@@ -1407,7 +1701,9 @@
 
       const listEl = document.getElementById("partiesList");
       if (!data.parties.length) {
-        listEl.innerHTML = `<div class="empty">조건에 맞는 파티 기록이 없습니다. 구인방에 양식이 올라오면 자동으로 기록됩니다.</div>`;
+        listEl.innerHTML = state.selectedPartyDate
+          ? `<div class="empty">선택한 날짜에 기록된 게임 파티가 없습니다.</div>`
+          : `<div class="empty">조건에 맞는 파티 기록이 없습니다. 구인방에 양식이 올라오면 자동으로 기록됩니다.</div>`;
         return;
       }
 
