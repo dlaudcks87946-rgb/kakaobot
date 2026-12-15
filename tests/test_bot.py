@@ -441,6 +441,11 @@ def test_party_lifecycle_join_leave_jjong_and_companions(tmp_path):
         assert res["summary"]["active_count"] == 1  # 오버워치만 진행중
         assert res["summary"]["ended_count"] == 2
 
+        # 진행중이 먼저 나오고, 쫑 완료끼리 시간 순서대로 정렬되는지 검증
+        assert [p["status"] for p in res["parties"]] == ["active", "ended", "ended"]
+        ended_only = [p for p in res["parties"] if p["status"] == "ended"]
+        assert ended_only[0]["started_ts"] <= ended_only[1]["started_ts"]
+
         # 철수의 롤 파티 상세 타임라인 검증
         cs_lol = next(p for p in res["parties"] if p["game_name"] == "롤" and "철수" in p["all_members"])
         assert cs_lol["status"] == "ended"

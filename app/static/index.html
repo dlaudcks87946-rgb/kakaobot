@@ -713,6 +713,29 @@
       border-bottom: 1px solid var(--border);
     }
     .detail-head h3 { margin: 0; font-size: 15.5px; font-weight: 800; }
+    .party-group { margin-bottom: 18px; }
+    .party-group:last-child { margin-bottom: 0; }
+    .party-group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 800;
+      margin-bottom: 10px;
+    }
+    .party-group-header.grp-active {
+      background: var(--success-soft);
+      color: var(--success);
+      border: 1px solid #a7f3d0;
+    }
+    .party-group-header.grp-ended {
+      background: #f1f5f9;
+      color: var(--ink-2);
+      border: 1px solid var(--border);
+    }
 
     /* Voice Room Hero */
     .vr-hero {
@@ -995,7 +1018,10 @@
         <div id="partyDetailPanel" class="detail-panel">
           <div class="detail-head">
             <h3 id="partyDetailTitle">📋 전체 최근 파티</h3>
-            <button id="showAllDatesBtn" class="btn-sm hidden" onclick="clearSelectedPartyDate()">전체 날짜 보기</button>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button id="partySortBtn" class="btn-sm" onclick="togglePartySort()">⏱ 시간순 ↑</button>
+              <button id="showAllDatesBtn" class="btn-sm hidden" onclick="clearSelectedPartyDate()">전체 날짜 보기</button>
+            </div>
           </div>
           <div id="partiesList">
             <div class="empty">파티 기록을 불러오는 중...</div>
@@ -1251,6 +1277,7 @@
       gameFilterNick: "",
       gameFilterName: "",
       partyStatus: "all",
+      partySortAsc: true,
       calYear: _initKst.year,
       calMonth: _initKst.month,
       selectedPartyDate: "",
@@ -1594,6 +1621,48 @@
       loadParties();
     }
 
+    function togglePartySort() {
+      state.partySortAsc = !state.partySortAsc;
+      document.getElementById("partySortBtn").textContent = state.partySortAsc ? "⏱ 시간순 ↑" : "⏱ 최신순 ↓";
+      loadParties();
+    }
+
+    function renderPartyCard(p) {
+      const isAct = p.status === "active";
+      const pills = [
+        ...p.current_members.map((m) => `<span class="pill pill-cur" onclick="filterPartyByMember('${esc(m)}')">${esc(m)}</span>`),
+        ...p.left_members.map((m) => `<span class="pill pill-left" onclick="filterPartyByMember('${esc(m)}')" title="중도 이탈">${esc(m)}</span>`),
+        ...p.waitlist.map((w) => `<span class="pill pill-wait" onclick="filterPartyByMember('${esc(w)}')">대기: ${esc(w)}</span>`),
+      ].join("");
+
+      const metaParts = [
+        `시작 ${p.started_at}`,
+        p.ended_at ? `쫑 ${p.ended_at} (${p.ended_by})` : "현재 진행 중",
+        `소요 ${p.duration_text}`,
+      ];
+      if (p.note) metaParts.push(`특이사항: ${p.note}`);
+      if (p.time_text) metaParts.push(`시간: ${p.time_text}`);
+
+      return `
+        <div class="party-card ${isAct ? "party-active" : ""}">
+          <div class="party-head">
+            <div class="party-title">
+              <span class="badge ${isAct ? "badge-active" : "badge-never"}">${isAct ? "🟢 진행중" : "🏁 쫑 완료"}</span>
+              <span>${esc(p.game_name)}</span>
+              <span class="badge badge-never">${esc(p.category)}</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              ${isAct ? `<button class="btn-sm btn-kakao" onclick="manualEndParty(${p.id})">🏁 쫑 처리</button>` : ""}
+              <button class="btn-sm btn-danger" onclick="deleteParty(${p.id})">삭제</button>
+            </div>
+          </div>
+          <div class="party-meta">${esc(metaParts.join(" · "))}</div>
+          <div class="member-pills">${pills || `<span style="color:var(--muted); font-size:12.5px;">참여자 없음</span>`}</div>
+          <div class="timeline">${p.events.map(formatEventRow).join("")}</div>
+        </div>
+      `;
+    }
+
     function renderPartyCalendar(calData) {
       const y = calData.year;
       const m = calData.month;
@@ -1707,41 +1776,39 @@
         return;
       }
 
-      listEl.innerHTML = data.parties.map((p) => {
-        const isAct = p.status === "active";
-        const pills = [
-          ...p.current_members.map((m) => `<span class="pill pill-cur" onclick="filterPartyByMember('${esc(m)}')">${esc(m)}</span>`),
-          ...p.left_members.map((m) => `<span class="pill pill-left" onclick="filterPartyByMember('${esc(m)}')" title="중도 이탈">${esc(m)}</span>`),
-          ...p.waitlist.map((w) => `<span class="pill pill-wait" onclick="filterPartyByMember('${esc(w)}')">대기: ${esc(w)}</span>`),
-        ].join("");
+      const sortCmp = (a, b) => {
+        const diff = (a.started_ts - b.started_ts) || (a.ended_ts - b.ended_ts) || (a.id - b.id);
+        return state.partySortAsc ? diff : -diff;
+      };
+      const activeParties = data.parties.filter((p) => p.status === "active").sort(sortCmp);
+      const endedParties = data.parties.filter((p) => p.status !== "active").sort(sortCmp);
+      const orderLabel = state.partySortAsc ? "시간 순서" : "최신 순서";
 
-        const metaParts = [
-          `시작 ${p.started_at}`,
-          p.ended_at ? `쫑 ${p.ended_at} (${p.ended_by})` : "현재 진행 중",
-          `소요 ${p.duration_text}`,
-        ];
-        if (p.note) metaParts.push(`특이사항: ${p.note}`);
-        if (p.time_text) metaParts.push(`시간: ${p.time_text}`);
-
-        return `
-          <div class="party-card ${isAct ? "party-active" : ""}">
-            <div class="party-head">
-              <div class="party-title">
-                <span class="badge ${isAct ? "badge-active" : "badge-never"}">${isAct ? "🟢 진행중" : "🏁 쫑 완료"}</span>
-                <span>${esc(p.game_name)}</span>
-                <span class="badge badge-never">${esc(p.category)}</span>
-              </div>
-              <div style="display:flex; gap:6px;">
-                ${isAct ? `<button class="btn-sm btn-kakao" onclick="manualEndParty(${p.id})">🏁 쫑 처리</button>` : ""}
-                <button class="btn-sm btn-danger" onclick="deleteParty(${p.id})">삭제</button>
-              </div>
+      const sections = [];
+      if (activeParties.length > 0) {
+        sections.push(`
+          <div class="party-group">
+            <div class="party-group-header grp-active">
+              <span>🟢 진행중 파티 (${activeParties.length}개)</span>
+              <span style="font-size:11.5px; opacity:0.85;">${orderLabel}</span>
             </div>
-            <div class="party-meta">${esc(metaParts.join(" · "))}</div>
-            <div class="member-pills">${pills || `<span style="color:var(--muted); font-size:12.5px;">참여자 없음</span>`}</div>
-            <div class="timeline">${p.events.map(formatEventRow).join("")}</div>
+            ${activeParties.map(renderPartyCard).join("")}
           </div>
-        `;
-      }).join("");
+        `);
+      }
+      if (endedParties.length > 0) {
+        sections.push(`
+          <div class="party-group">
+            <div class="party-group-header grp-ended">
+              <span>🏁 쫑 완료 파티 (${endedParties.length}개)</span>
+              <span style="font-size:11.5px; opacity:0.8;">${orderLabel}</span>
+            </div>
+            ${endedParties.map(renderPartyCard).join("")}
+          </div>
+        `);
+      }
+
+      listEl.innerHTML = sections.join("");
     }
 
     async function manualEndParty(partyId) {

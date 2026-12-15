@@ -1333,11 +1333,24 @@ def list_parties_data(
                 "started_date": start_kst.strftime("%Y-%m-%d") if start_kst else "",
                 "started_at": format_kst(start_utc),
                 "ended_at": format_kst(end_utc) if end_utc else None,
+                "started_ts": int(start_utc.timestamp()) if start_utc else 0,
+                "ended_ts": int(end_utc.timestamp()) if end_utc else 0,
                 "ended_by": p.ended_by or "-",
                 "duration_text": duration_text,
                 "events": events_by_party.get(p.id, []),
             }
         )
+
+    # 진행중끼리(시작 시간순) 먼저, 그다음 쫑 완료끼리(시작/쫑 시간순) 정렬
+    active_items = sorted(
+        [item for item in serialized if item["status"] == "active"],
+        key=lambda x: (x["started_ts"], x["id"]),
+    )
+    ended_items = sorted(
+        [item for item in serialized if item["status"] != "active"],
+        key=lambda x: (x["started_ts"], x["ended_ts"], x["id"]),
+    )
+    serialized = active_items + ended_items
 
     if mq:
         companions = [
