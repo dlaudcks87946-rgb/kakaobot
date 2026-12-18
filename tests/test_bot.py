@@ -32,6 +32,8 @@ def make_settings(db_path: str) -> Settings:
         game_record_cooldown_minutes=10,
         send_template_on_command=False,
         silent_recruit_mode=True,
+        gemini_api_key="fake-gemini-key",
+        gemini_model="gemini-flash-latest",
     )
 
 
@@ -484,3 +486,119 @@ def test_party_lifecycle_join_leave_jjong_and_companions(tmp_path):
 
         empty_day = client.get("/api/dashboard/parties", params={"month": "2026-12", "date": "2026-12-14"}).json()
         assert len(empty_day["parties"]) == 0
+
+
+def test_main_room_only_meoseum_gemini_ai(tmp_path):
+    from app.services import extract_ai_question
+
+    # 호출어 파싱 검증
+    assert extract_ai_question("머슴아", "머슴아") == (True, "")
+    assert extract_ai_question("머슴아 오늘 저녁 추천해줘", "머슴아") == (True, "오늘 저녁 추천해줘")
+    assert extract_ai_question("머슴아, 롤 팁 알려줘", "머슴아") == (True, "롤 팁 알려줘")
+    assert extract_ai_question("/머슴아 오버워치 팁", "머슴아") == (True, "오버워치 팁")
+    assert extract_ai_question("머슴아닌데", "머슴아") == (False, "")
+    assert extract_ai_question("안녕하세요", "머슴아") == (False, "")
+
+    settings = make_settings(str(tmp_path / "bot6.db"))
+    ai_calls: list[tuple[str, str]] = []
+
+    async def fake_gemini(api_key: str, model: str, system_prompt: str, sender: str, question: str):
+        ai_calls.append((sender, question))
+        return True, f"주인님! '{question}'에 대한 추천은 치킨입니다.", f"성공 ({model})"
+
+    app = create_app(settings=settings, gemini_caller=fake_gemini, enable_scheduler=False)
+    SessionLocal = app.state.session_factory
+    t0 = datetime(2026, 12, 18, 14, 0, tzinfo=timezone.utc)
+
+    with SessionLocal() as db:
+        # 1) 구인방에서 '머슴아' 부르면 절대 대답하지 않음!
+        r_recruit = asyncio.run(
+            handle_incoming_message(
+                db, settings, "구인방", "철수", "h1", "머슴아 저녁 추천해줘", True, now=t0, gemini_caller=fake_gemini
+            )
+        )
+        assert r_recruit is None
+        assert len(ai_calls) == 0
+
+        # 2) 본방에서 질문 없이 '머슴아'만 부르면 API 호출 없이 인사 응답
+        r_ping = asyncio.run(
+            handle_incoming_message(
+                db, settings, "본방", "철수", "h1", "머슴아", True, now=t0, gemini_caller=fake_gemini
+            )
+        )
+        assert "주인님" in (r_ping or "")
+        assert len(ai_calls) == 0
+
+        # 3) 본방에서 '머슴아 저녁 추천해줘' -> Gemini 응답!
+        r_ans = asyncio.run(
+            handle_incoming_message(
+                db, settings, "본방", "철수", "h1", "머슴아 저녁 추천해줘", True, now=t0, gemini_caller=fake_gemini
+            )
+        )
+        assert "치킨" in (r_ans or "")
+        assert len(ai_calls) == 1
+
+        # 4) 2초 뒤 연속 호출 -> 5초 쿨타임으로 조용히 무시
+        r_cool = asyncio.run(
+            handle_incoming_message(
+                db,
+                settings,
+                "본방",
+                "영희",
+                "h2",
+                "머슴아 야식 추천해줘",
+                True,
+                now=t0 + timedelta(seconds=2),
+                gemini_caller=fake_gemini,
+            )
+        )
+        assert r_cool is None
+        assert len(ai_calls) == 1
+
+        # 5) 6초 뒤 호출 -> 정상 응답
+        r_ans2 = asyncio.run(
+            handle_incoming_message(
+                db,
+                settings,
+                "본방",
+                "영희",
+                "h2",
+                "머슴아 야식 추천해줘",
+                True,
+                now=t0 + timedelta(seconds=6),
+                gemini_caller=fake_gemini,
+            )
+        )
+        assert "야식 추천해줘" in (r_ans2 or "")
+        assert len(ai_calls) == 2
+
+    # 6) 웹 대시보드 AI 설정 & 테스트 API 검증
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"password": "pw1234"}).status_code == 200
+        info = client.get("/api/dashboard/ai").json()
+        assert info["enabled"] is True
+        assert info["wake_word"] == "머슴아"
+        assert info["total_calls"] == 2
+
+        test_res = client.post("/api/dashboard/ai/test", json={"question": "웹 테스트 질문"}).json()
+        assert test_res["ok"] is True
+        assert "웹 테스트 질문" in test_res["reply"]
+
+        # OFF로 끄면 본방에서 불러도 무응답
+        cfg_off = client.post(
+            "/api/dashboard/ai/config",
+            json={
+                "enabled": False,
+                "wake_word": "머슴아",
+                "model_name": "gemini-flash-latest",
+                "cooldown_seconds": 5,
+                "system_prompt": "테스트 프롬프트",
+            },
+        )
+        assert cfg_off.status_code == 200
+        res_off = client.post(
+            "/webhook",
+            headers={"X-API-KEY": "test-secret"},
+            json={"room": "본방", "msg": "머슴아 안녕", "sender": "철수", "profile_hash": "h1", "is_group_chat": True},
+        )
+        assert res_off.json()["reply"] is None

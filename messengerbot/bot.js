@@ -5,8 +5,9 @@
  */
 var SERVER_URL = "https://여기에-railway-도메인.up.railway.app/webhook";
 var API_SECRET = "여기에_Railway_API_SECRET_입력";
-var RECRUIT_ROOM_NAME = "구인방"; // 실제 구인방 제목과 100% 일치
-var MAIN_ROOM_NAME = "본방";      // 실제 본방 제목과 100% 일치
+var RECRUIT_ROOM_NAME = "🧡HEAVEN 헤븐 구인방🧡"; // 실제 구인방 제목과 100% 일치
+var MAIN_ROOM_NAME = "✨신생✨🪽헤븐🪽성인종합게임방"; // 실제 본방 제목과 100% 일치
+var AI_WAKE_WORD = "머슴아"; // 본방에서 AI를 부르는 호출어
 
 // 본방에서 관리자/부관리자 등록 시 프로필 해시를 한 번 서버에 동기화하기 위한 캐시
 var syncedMainSenders = {};
@@ -39,9 +40,9 @@ function shouldForward(room, msg, sender, isGroupChat) {
         return true;
     }
 
-    // 3) 본방: '/' 명령어는 항상 전달 + 처음 채팅 치는 유저는 해시 동기화용으로 1회 전달
+    // 3) 본방: '/' 명령어 및 '머슴아' AI 호출은 항상 전달 + 처음 채팅 치는 유저는 해시 동기화용으로 1회 전달
     if (room === MAIN_ROOM_NAME) {
-        if (trimmed.indexOf("/") === 0) {
+        if (trimmed.indexOf("/") === 0 || trimmed.indexOf(AI_WAKE_WORD) === 0) {
             return true;
         }
         if (!syncedMainSenders[sender]) {
@@ -77,7 +78,7 @@ function response(room, msg, sender, isGroupChat, replier, imageDB, packageName)
             .method(org.jsoup.Connection.Method.POST)
             .ignoreContentType(true)
             .ignoreHttpErrors(true)
-            .timeout(15000)
+            .timeout(25000)
             .execute();
 
         if (res.statusCode() === 200) {

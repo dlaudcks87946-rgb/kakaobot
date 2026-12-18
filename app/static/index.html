@@ -980,6 +980,9 @@
       <button class="slide-tab" data-tab="admins" onclick="switchTab('admins')">
         <span class="num">05</span> 관리자 권한
       </button>
+      <button class="slide-tab" data-tab="ai" onclick="switchTab('ai')">
+        <span class="num">06</span> 머슴아 AI
+      </button>
     </nav>
 
     <!-- 보이스룸 오류 경고 배너 -->
@@ -1295,10 +1298,78 @@
       </div>
     </section>
 
+    <!-- ==========================================
+         SLIDE 06 : 본방 전용 머슴아 AI (Gemini)
+    ========================================== -->
+    <section id="tab-ai" class="slide-sheet hidden">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">SLIDE 06 · GEMINI AI ASSISTANT</div>
+          <h2 class="slide-title">본방 전용 AI 비서 · 머슴아 (Gemini)</h2>
+          <p class="slide-desc">본방에서 <code>머슴아 ...</code>라고 부르면 제미나이 AI가 답장합니다. 구인방에서는 말하지 않습니다.</p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="box-card">
+          <h3>🤖 연결 상태 &amp; 바로 테스트</h3>
+          <div class="kv-list" style="margin-bottom:18px;">
+            <div class="kv-item"><span>적용 방</span><strong id="aiRoomName">-</strong></div>
+            <div class="kv-item"><span>Gemini API 키</span><strong id="aiKeyStatus">-</strong></div>
+            <div class="kv-item"><span>누적 답변 횟수</span><strong id="aiTotalCalls">0회</strong></div>
+            <div class="kv-item"><span>최근 질문자</span><strong id="aiLastBy">-</strong></div>
+            <div class="kv-item"><span>최근 질문</span><span id="aiLastQ" style="font-size:12.5px;">-</span></div>
+            <div class="kv-item"><span>최근 상태</span><span id="aiLastStatus" style="font-size:12.5px;">-</span></div>
+          </div>
+
+          <div class="form-group">
+            <label>웹에서 바로 질문 테스트 (카톡 없이 확인)</label>
+            <div style="display:flex; gap:8px;">
+              <input id="aiTestInput" class="w-full" placeholder="예: 오늘 저녁 메뉴 추천해줘" />
+              <button class="btn-primary" id="aiTestBtn" onclick="testAiQuestion()" style="white-space:nowrap;">질문하기</button>
+            </div>
+          </div>
+          <div id="aiTestResult" class="hidden" style="background:var(--paper); border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:13.5px; white-space:pre-wrap;"></div>
+        </div>
+
+        <div class="box-card">
+          <h3>⚙️ 머슴아 성격 · 규칙 설정</h3>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+            <div>
+              <label style="display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;">AI 답변 사용</label>
+              <select id="aiEnabledSelect" class="w-full">
+                <option value="true">켜기 (ON)</option>
+                <option value="false">끄기 (OFF)</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;">호출어</label>
+              <input id="aiWakeWordInput" class="w-full" value="머슴아" />
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+            <div>
+              <label style="display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;">쿨타임 (초, 도배 방지)</label>
+              <input id="aiCooldownInput" type="number" min="0" max="300" value="5" class="w-full" />
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:700; color:var(--muted); margin-bottom:5px;">Gemini 모델</label>
+              <input id="aiModelInput" class="w-full" value="gemini-flash-latest" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>말투 · 방 규칙 프롬프트 (여기에 방 공지/규칙을 적어두면 머슴아가 참고해서 대답합니다)</label>
+            <textarea id="aiPromptInput" rows="6" class="w-full"></textarea>
+          </div>
+          <button class="btn-primary w-full" style="justify-content:center; padding:11px;" onclick="saveAiConfig()">설정 저장</button>
+        </div>
+      </div>
+    </section>
+
     <!-- PPT 하단 슬라이드 바 -->
     <footer class="slide-footer">
       <button class="btn-sm" onclick="moveSlide(-1)">← 이전 슬라이드</button>
-      <span id="slideCounter" style="font-weight:700;">Slide 01 / 05</span>
+      <span id="slideCounter" style="font-weight:700;">Slide 01 / 06</span>
       <button class="btn-sm" onclick="moveSlide(1)">다음 슬라이드 →</button>
     </footer>
   </div>
@@ -1391,7 +1462,7 @@
       applyTheme(saved);
     })();
 
-    const SLIDE_ORDER = ["members", "parties", "games", "voiceroom", "admins"];
+    const SLIDE_ORDER = ["members", "parties", "games", "voiceroom", "admins", "ai"];
     function getKstTodayParts() {
       const now = new Date();
       const kst = new Date(now.getTime() + (9 * 60 + now.getTimezoneOffset()) * 60000);
@@ -1487,6 +1558,7 @@
       if (tab === "games") loadGames();
       if (tab === "voiceroom") loadVoiceRoom();
       if (tab === "admins") loadAdmins();
+      if (tab === "ai") loadAiConfig();
     }
 
     function moveSlide(delta) {
@@ -2150,12 +2222,78 @@
       }
     }
 
+    async function loadAiConfig() {
+      const info = await api("/api/dashboard/ai");
+      renderAiConfig(info);
+    }
+
+    function renderAiConfig(info) {
+      document.getElementById("aiRoomName").textContent = `${info.main_room_name} (본방 전용)`;
+      document.getElementById("aiKeyStatus").textContent = info.api_key_configured
+        ? "✅ 연결됨"
+        : "⚠️ 미설정 (Railway에 GEMINI_API_KEY 추가 필요)";
+      document.getElementById("aiTotalCalls").textContent = `${info.total_calls}회`;
+      document.getElementById("aiLastBy").textContent = info.last_asked_by || "-";
+      document.getElementById("aiLastQ").textContent = info.last_question || "-";
+      document.getElementById("aiLastStatus").textContent = info.last_status || "-";
+      document.getElementById("aiEnabledSelect").value = String(info.enabled);
+      document.getElementById("aiWakeWordInput").value = info.wake_word || "머슴아";
+      document.getElementById("aiCooldownInput").value = info.cooldown_seconds ?? 5;
+      document.getElementById("aiModelInput").value = info.model_name || "gemini-flash-latest";
+      document.getElementById("aiPromptInput").value = info.system_prompt || "";
+    }
+
+    async function saveAiConfig() {
+      try {
+        const res = await api("/api/dashboard/ai/config", {
+          method: "POST",
+          body: JSON.stringify({
+            enabled: document.getElementById("aiEnabledSelect").value === "true",
+            wake_word: document.getElementById("aiWakeWordInput").value.trim() || "머슴아",
+            model_name: document.getElementById("aiModelInput").value.trim() || "gemini-flash-latest",
+            cooldown_seconds: Number(document.getElementById("aiCooldownInput").value || 5),
+            system_prompt: document.getElementById("aiPromptInput").value.trim(),
+          }),
+        });
+        renderAiConfig(res.ai);
+        showToast("✅ 머슴아 AI 설정을 저장했습니다.");
+      } catch (e) {
+        showToast("오류: " + e.message);
+      }
+    }
+
+    async function testAiQuestion() {
+      const input = document.getElementById("aiTestInput");
+      const btn = document.getElementById("aiTestBtn");
+      const box = document.getElementById("aiTestResult");
+      const q = input.value.trim();
+      if (!q) return showToast("테스트할 질문을 입력해 주세요.");
+      btn.disabled = true;
+      btn.textContent = "생각중...";
+      box.classList.remove("hidden");
+      box.textContent = "머슴아가 답변을 준비하고 있습니다...";
+      try {
+        const res = await api("/api/dashboard/ai/test", {
+          method: "POST",
+          body: JSON.stringify({ question: q }),
+        });
+        box.textContent = res.reply || "(응답 없음)";
+        if (res.ai) renderAiConfig(res.ai);
+      } catch (e) {
+        box.textContent = "오류: " + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "질문하기";
+      }
+    }
+
     function refreshAll() {
       loadOverview();
       if (state.tab === "parties") loadParties();
       if (state.tab === "games") loadGames();
       if (state.tab === "voiceroom") loadVoiceRoom();
       if (state.tab === "admins") loadAdmins();
+      if (state.tab === "ai") loadAiConfig();
     }
 
     (async () => {

@@ -17,11 +17,14 @@ from pydantic import BaseModel, Field
 from app.config import Settings, load_settings
 from app.database import VoiceRoomState, create_session_factory, utc_now
 from app.services import (
+    GeminiCaller,
     WebhookCaller,
     add_bulk_members,
     add_manual_game_record,
     add_manual_member,
+    ask_ai_directly,
     check_and_run_auto_voiceroom,
+    default_gemini_caller,
     default_webhook_caller,
     delete_game_record_by_id,
     delete_member_by_nick,
@@ -29,6 +32,7 @@ from app.services import (
     end_party_manually,
     ensure_bootstrap_data,
     ensure_utc,
+    get_ai_config_dict,
     get_dashboard_overview,
     get_voiceroom_status_dict,
     handle_incoming_message,
@@ -38,6 +42,7 @@ from app.services import (
     open_voice_room,
     rename_member_records,
     set_admin_role,
+    update_ai_config,
 )
 
 logging.basicConfig(
@@ -96,6 +101,18 @@ class RoleUpdateRequest(BaseModel):
     role: str = Field(..., pattern="^(admin|subadmin|member)$")
 
 
+class AiConfigRequest(BaseModel):
+    enabled: bool = True
+    wake_word: str = Field(default="머슴아", min_length=1, max_length=40)
+    model_name: str = Field(default="gemini-flash-latest", min_length=1, max_length=80)
+    cooldown_seconds: int = Field(default=5, ge=0, le=300)
+    system_prompt: str = Field(..., min_length=1, max_length=4000)
+
+
+class AiTestRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=500)
+
+
 def _make_session_token(cfg: Settings) -> str:
     msg = f"kakaobot-dashboard:{cfg.dashboard_password}".encode("utf-8")
     key = cfg.api_secret.encode("utf-8")
@@ -105,6 +122,7 @@ def _make_session_token(cfg: Settings) -> str:
 def create_app(
     settings: Settings | None = None,
     webhook_caller: WebhookCaller = default_webhook_caller,
+    gemini_caller: GeminiCaller = default_gemini_caller,
     enable_scheduler: bool = True,
 ) -> FastAPI:
     cfg = settings or load_settings()
@@ -189,6 +207,7 @@ def create_app(
                 msg=payload.msg,
                 is_group_chat=payload.is_group_chat,
                 webhook_caller=webhook_caller,
+                gemini_caller=gemini_caller,
             )
         return WebhookResponse(reply=reply)
 
@@ -448,6 +467,42 @@ def create_app(
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return {"ok": True, "message": msg}
+
+    # ------------------------------------------------------------
+    # 웹 대시보드: 본방 전용 Gemini AI ("머슴아") 관리 & 테스트
+    # ------------------------------------------------------------
+    @app.get("/api/dashboard/ai", dependencies=[Depends(require_dashboard_auth)])
+    async def api_ai_get():
+        with SessionLocal() as db:
+            return get_ai_config_dict(db, cfg)
+
+    @app.post("/api/dashboard/ai/config", dependencies=[Depends(require_dashboard_auth)])
+    async def api_ai_config(body: AiConfigRequest):
+        with SessionLocal() as db:
+            info = update_ai_config(
+                db=db,
+                settings=cfg,
+                enabled=body.enabled,
+                wake_word=body.wake_word,
+                model_name=body.model_name,
+                cooldown_seconds=body.cooldown_seconds,
+                system_prompt=body.system_prompt,
+            )
+        return {"ok": True, "ai": info}
+
+    @app.post("/api/dashboard/ai/test", dependencies=[Depends(require_dashboard_auth)])
+    async def api_ai_test(body: AiTestRequest):
+        with SessionLocal() as db:
+            ok, reply, status_msg = await ask_ai_directly(
+                db=db,
+                settings=cfg,
+                sender="관리자(웹 테스트)",
+                question=body.question.strip(),
+                enforce_cooldown=False,
+                gemini_caller=gemini_caller,
+            )
+            info = get_ai_config_dict(db, cfg)
+        return {"ok": ok, "reply": reply, "status": status_msg, "ai": info}
 
     return app
 

@@ -61,6 +61,8 @@ class Settings:
     game_record_cooldown_minutes: int
     send_template_on_command: bool
     silent_recruit_mode: bool
+    gemini_api_key: str
+    gemini_model: str
 
 
 def load_settings() -> Settings:
@@ -79,4 +81,6 @@ def load_settings() -> Settings:
         game_record_cooldown_minutes=max(0, int(os.getenv("GAME_RECORD_COOLDOWN_MINUTES", "10"))),
         send_template_on_command=_parse_bool(os.getenv("SEND_TEMPLATE_ON_COMMAND"), default=False),
         silent_recruit_mode=_parse_bool(os.getenv("SILENT_RECRUIT_MODE"), default=True),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip() or "gemini-flash-latest",
     )

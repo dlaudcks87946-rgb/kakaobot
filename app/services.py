@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
@@ -12,7 +13,17 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, to_kst
-from app.database import AdminUser, GameParty, GameRecord, Member, PartyEvent, VoiceRoomState, utc_now
+from app.database import (
+    DEFAULT_AI_SYSTEM_PROMPT,
+    AdminUser,
+    AiConfig,
+    GameParty,
+    GameRecord,
+    Member,
+    PartyEvent,
+    VoiceRoomState,
+    utc_now,
+)
 from app.parsers import (
     get_template_for_command,
     parse_game_from_message,
@@ -91,6 +102,18 @@ def ensure_bootstrap_data(db: Session, settings: Settings) -> None:
             interval_hours=settings.voice_room_interval_hours,
         )
         db.add(state)
+
+    ai_cfg = db.get(AiConfig, 1)
+    if ai_cfg is None:
+        ai_cfg = AiConfig(
+            id=1,
+            enabled=True,
+            wake_word="머슴아",
+            model_name=settings.gemini_model,
+            cooldown_seconds=5,
+            system_prompt=DEFAULT_AI_SYSTEM_PROMPT,
+        )
+        db.add(ai_cfg)
 
     for idx, admin_hash in enumerate(settings.bootstrap_admin_hashes, start=1):
         exists = db.scalar(select(AdminUser).where(AdminUser.profile_hash == admin_hash))
@@ -778,6 +801,7 @@ async def handle_incoming_message(
     is_group_chat: bool,
     now: datetime | None = None,
     webhook_caller: WebhookCaller = default_webhook_caller,
+    gemini_caller: GeminiCaller | None = None,
 ) -> str | None:
     """
     메신저봇R에서 전달된 메시지를 처리합니다.
@@ -860,6 +884,18 @@ async def handle_incoming_message(
                 f"• 마지막 개설: {info['last_opened_at']} ({info['last_opened_by']})\n"
                 f"• 다음 자동 개설: {info['next_auto_open_at']} (남은 시간: {info['remaining_text']})"
             )
+
+        # 본방 전용 Gemini AI ("머슴아 ...")
+        ai_reply = await handle_main_room_ai_question(
+            db=db,
+            settings=settings,
+            sender=sender,
+            msg=text,
+            now=ts,
+            gemini_caller=gemini_caller or default_gemini_caller,
+        )
+        if ai_reply is not None:
+            return ai_reply
 
     return None
 
@@ -1387,3 +1423,253 @@ def list_parties_data(
         "companions": companions,
         "companion_mode": "member" if mq else "pairs",
     }
+
+
+# ============================================================
+# 본방 전용 Gemini AI 비서 ("머슴아 ...")
+# ============================================================
+
+GeminiCaller = Callable[[str, str, str, str, str], Awaitable[tuple[bool, str, str]]]
+
+
+def _clean_kakao_ai_text(raw: str) -> str:
+    text = (raw or "").strip()
+    # 마크다운 기호 정리 (카톡 평문 가독성)
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
+    text = text.replace("```", "").replace("`", "")
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) > 500:
+        text = text[:497].rstrip() + "..."
+    return text
+
+
+async def default_gemini_caller(
+    api_key: str,
+    model_name: str,
+    system_prompt: str,
+    sender: str,
+    question: str,
+) -> tuple[bool, str, str]:
+    """
+    Google Gemini REST API 호출.
+    반환: (성공여부, 답변텍스트, 상태메시지)
+    """
+    models_to_try = [model_name]
+    if model_name != "gemini-flash-latest":
+        models_to_try.append("gemini-flash-latest")
+
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": f"[{sender}] {question}"}],
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 450,
+        },
+    }
+
+    last_error = "알 수 없는 오류"
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            for idx, mdl in enumerate(models_to_try):
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+                resp = await client.post(
+                    url,
+                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    json=payload,
+                )
+                if resp.status_code == 404 and idx + 1 < len(models_to_try):
+                    continue
+                if resp.status_code == 429:
+                    return False, "잠시 숨 좀 돌리겠습니다 주인님! 조금 뒤에 다시 불러주세요.", "호출 한도 초과 (HTTP 429)"
+                if resp.status_code in {400, 401, 403}:
+                    return False, "AI 키 설정에 문제가 있습니다. 관리자 홈페이지에서 확인해 주세요.", f"인증/요청 오류 (HTTP {resp.status_code})"
+                if resp.status_code != 200:
+                    last_error = f"HTTP {resp.status_code}"
+                    continue
+
+                data = resp.json()
+                candidates = data.get("candidates") or []
+                if not candidates:
+                    return False, "죄송합니다 주인님, 그 질문에는 답하기가 어렵습니다.", "응답 후보 없음"
+
+                parts = (candidates[0].get("content") or {}).get("parts") or []
+                answer_chunks = [
+                    p.get("text", "")
+                    for p in parts
+                    if isinstance(p, dict) and not p.get("thought") and p.get("text")
+                ]
+                answer = _clean_kakao_ai_text("".join(answer_chunks))
+                if not answer:
+                    return False, "죄송합니다 주인님, 답변을 생성하지 못했습니다.", "빈 응답"
+                return True, answer, f"성공 ({mdl})"
+    except httpx.TimeoutException:
+        return False, "생각이 조금 길어졌습니다 주인님! 한 번만 다시 물어봐 주세요.", "시간 초과 (Timeout)"
+    except Exception as exc:
+        logger.exception("Gemini API 호출 중 오류")
+        return False, "잠시 오류가 발생했습니다 주인님. 조금 뒤에 다시 불러주세요.", f"오류 ({type(exc).__name__})"
+
+    return False, "AI 응답 중 오류가 발생했습니다.", last_error
+
+
+def extract_ai_question(msg: str, wake_word: str) -> tuple[bool, str]:
+    """
+    메시지가 호출어(기본 '머슴아' 또는 '/머슴아')로 시작하는지 판별합니다.
+    반환: (호출여부, 질문텍스트)
+    """
+    text = (msg or "").strip()
+    ww = (wake_word or "머슴아").strip()
+    if not text or not ww:
+        return False, ""
+
+    matched_prefix: str | None = None
+    for prefix in (ww, "/" + ww):
+        if text == prefix:
+            return True, ""
+        if text.startswith(prefix):
+            rest = text[len(prefix) :]
+            # 호출어 바로 뒤에 공백이나 문장부호가 와야 자연스럽게 일치 ("머슴아", "머슴아,", "머슴아!", "머슴아?")
+            if rest and (rest[0].isspace() or rest[0] in {",", ":", "!", "?", "~", "."}):
+                matched_prefix = prefix
+                break
+
+    if matched_prefix is None:
+        return False, ""
+
+    question = text[len(matched_prefix) :].lstrip(" ,:!?~.\t\n").strip()
+    return True, question
+
+
+def _get_or_create_ai_config(db: Session, settings: Settings) -> AiConfig:
+    cfg = db.get(AiConfig, 1)
+    if cfg is None:
+        cfg = AiConfig(
+            id=1,
+            enabled=True,
+            wake_word="머슴아",
+            model_name=settings.gemini_model,
+            cooldown_seconds=5,
+            system_prompt=DEFAULT_AI_SYSTEM_PROMPT,
+        )
+        db.add(cfg)
+        db.commit()
+        db.refresh(cfg)
+    return cfg
+
+
+def get_ai_config_dict(db: Session, settings: Settings) -> dict:
+    cfg = _get_or_create_ai_config(db, settings)
+    return {
+        "enabled": cfg.enabled,
+        "wake_word": cfg.wake_word,
+        "model_name": cfg.model_name,
+        "cooldown_seconds": cfg.cooldown_seconds,
+        "system_prompt": cfg.system_prompt,
+        "api_key_configured": bool(settings.gemini_api_key),
+        "total_calls": cfg.total_calls,
+        "last_asked_by": cfg.last_asked_by or "-",
+        "last_question": cfg.last_question or "-",
+        "last_called_at": format_kst(cfg.last_called_at),
+        "last_status": cfg.last_status,
+        "main_room_name": settings.main_room_name,
+    }
+
+
+def update_ai_config(
+    db: Session,
+    settings: Settings,
+    enabled: bool,
+    wake_word: str,
+    model_name: str,
+    cooldown_seconds: int,
+    system_prompt: str,
+) -> dict:
+    cfg = _get_or_create_ai_config(db, settings)
+    cfg.enabled = enabled
+    cfg.wake_word = (wake_word or "머슴아").strip()[:40] or "머슴아"
+    cfg.model_name = (model_name or settings.gemini_model).strip()[:80] or "gemini-flash-latest"
+    cfg.cooldown_seconds = max(0, min(300, int(cooldown_seconds)))
+    cfg.system_prompt = (system_prompt or DEFAULT_AI_SYSTEM_PROMPT).strip() or DEFAULT_AI_SYSTEM_PROMPT
+    db.commit()
+    db.refresh(cfg)
+    return get_ai_config_dict(db, settings)
+
+
+async def ask_ai_directly(
+    db: Session,
+    settings: Settings,
+    sender: str,
+    question: str,
+    now: datetime | None = None,
+    enforce_cooldown: bool = True,
+    gemini_caller: GeminiCaller = default_gemini_caller,
+) -> tuple[bool, str | None, str]:
+    """
+    Gemini AI에 질문하고 상태/통계를 갱신합니다.
+    반환: (성공여부, 답변텍스트(쿨타임이면 None), 상태메시지)
+    """
+    ts = now or utc_now()
+    cfg = _get_or_create_ai_config(db, settings)
+
+    if enforce_cooldown and cfg.cooldown_seconds > 0 and cfg.last_called_at is not None:
+        last_utc = ensure_utc(cfg.last_called_at)
+        if last_utc is not None and (ts - last_utc).total_seconds() < cfg.cooldown_seconds:
+            return False, None, "쿨타임 중"
+
+    if not settings.gemini_api_key:
+        cfg.last_status = f"{format_kst(ts)} - GEMINI_API_KEY 미설정"
+        db.commit()
+        return False, "아직 제미나이 API 키가 연결되지 않았습니다 주인님! Railway 환경변수에 GEMINI_API_KEY를 넣어주세요.", "GEMINI_API_KEY 미설정"
+
+    ok, reply_text, status_msg = await gemini_caller(
+        settings.gemini_api_key,
+        cfg.model_name or settings.gemini_model,
+        cfg.system_prompt or DEFAULT_AI_SYSTEM_PROMPT,
+        sender,
+        question,
+    )
+
+    cfg.last_called_at = ts
+    cfg.last_asked_by = sender
+    cfg.last_question = question[:250]
+    cfg.last_status = f"{format_kst(ts)} - {status_msg}"
+    if ok:
+        cfg.total_calls += 1
+    db.commit()
+    return ok, reply_text, status_msg
+
+
+async def handle_main_room_ai_question(
+    db: Session,
+    settings: Settings,
+    sender: str,
+    msg: str,
+    now: datetime | None = None,
+    gemini_caller: GeminiCaller = default_gemini_caller,
+) -> str | None:
+    cfg = _get_or_create_ai_config(db, settings)
+    if not cfg.enabled:
+        return None
+
+    called, question = extract_ai_question(msg, cfg.wake_word)
+    if not called:
+        return None
+
+    if not question:
+        return f"네, 주인님! 무엇을 도와드릴까요? (예: {cfg.wake_word} 오늘 저녁 메뉴 추천해줘)"
+
+    _, reply_text, _ = await ask_ai_directly(
+        db=db,
+        settings=settings,
+        sender=sender,
+        question=question,
+        now=now,
+        enforce_cooldown=True,
+        gemini_caller=gemini_caller,
+    )
+    return reply_text

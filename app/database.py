@@ -122,6 +122,32 @@ class PartyEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 
+DEFAULT_AI_SYSTEM_PROMPT = (
+    "당신은 성인 종합게임 오픈채팅방의 친절하고 센스 있는 AI 비서 '머슴'입니다. "
+    "방 멤버들이 '머슴아'라고 부르며 질문하면 '주인님' 또는 정중하고 유쾌한 존댓말로 답하세요. "
+    "카카오톡 채팅창에서 읽기 편하도록 2~4문장 이내로 핵심만 간결하게 답하고, "
+    "별표(**), 샵(###), 백틱(`) 같은 마크다운 기호는 절대 쓰지 말고 깔끔한 평문으로만 답하세요."
+)
+
+
+class AiConfig(Base):
+    """본방 전용 Gemini AI ('머슴아') 설정 및 호출 상태 (단일 레코드 id=1)"""
+
+    __tablename__ = "ai_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    wake_word: Mapped[str] = mapped_column(String(40), default="머슴아")
+    model_name: Mapped[str] = mapped_column(String(80), default="gemini-flash-latest")
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=5)
+    system_prompt: Mapped[str] = mapped_column(Text, default=DEFAULT_AI_SYSTEM_PROMPT)
+    total_calls: Mapped[int] = mapped_column(Integer, default=0)
+    last_asked_by: Mapped[str] = mapped_column(String(120), default="")
+    last_question: Mapped[str] = mapped_column(String(255), default="")
+    last_called_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str] = mapped_column(String(255), default="아직 호출 이력 없음")
+
+
 def _ensure_schema_migrations(engine) -> None:
     """기존 Railway PostgreSQL/SQLite 테이블에 새 컬럼이 없을 경우 안전하게 추가"""
     inspector = inspect(engine)
