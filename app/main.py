@@ -113,6 +113,10 @@ class AiTestRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
 
 
+def _safe_equals(a: str, b: str) -> bool:
+    return hmac.compare_digest((a or "").encode("utf-8"), (b or "").encode("utf-8"))
+
+
 def _make_session_token(cfg: Settings) -> str:
     msg = f"kakaobot-dashboard:{cfg.dashboard_password}".encode("utf-8")
     key = cfg.api_secret.encode("utf-8")
@@ -169,7 +173,7 @@ def create_app(
     def require_dashboard_auth(
         kakaobot_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     ) -> None:
-        if not kakaobot_session or not hmac.compare_digest(kakaobot_session, expected_token):
+        if not kakaobot_session or not _safe_equals(kakaobot_session, expected_token):
             raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
 
     # ------------------------------------------------------------
@@ -194,7 +198,7 @@ def create_app(
         payload: WebhookPayload,
         x_api_key: str = Header(default=""),
     ):
-        if not hmac.compare_digest(x_api_key, cfg.api_secret):
+        if not _safe_equals(x_api_key, cfg.api_secret):
             raise HTTPException(status_code=401, detail="Invalid API key")
 
         with SessionLocal() as db:
@@ -218,12 +222,12 @@ def create_app(
     async def auth_me(
         kakaobot_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     ):
-        ok = bool(kakaobot_session and hmac.compare_digest(kakaobot_session, expected_token))
+        ok = bool(kakaobot_session and _safe_equals(kakaobot_session, expected_token))
         return {"authenticated": ok}
 
     @app.post("/api/auth/login")
     async def auth_login(body: LoginRequest, response: Response):
-        if not hmac.compare_digest(body.password.strip(), cfg.dashboard_password):
+        if not _safe_equals(body.password.strip(), cfg.dashboard_password):
             raise HTTPException(status_code=401, detail="비밀번호가 올바르지 않습니다.")
         response.set_cookie(
             key=SESSION_COOKIE_NAME,

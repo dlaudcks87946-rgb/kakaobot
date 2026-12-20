@@ -221,8 +221,12 @@ def test_web_dashboard_auth_crud_roles_and_voiceroom(tmp_path):
         # 로그인 전 대시보드 API는 401 차단
         assert client.get("/api/dashboard/overview").status_code == 401
 
-        # 잘못된 비밀번호 -> 401
+        # 잘못된 비밀번호 -> 401 (한글 포함 시도해도 500 나지 않고 401 반환)
         assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        assert client.post("/api/auth/login", json={"password": "한글비번"}).status_code == 401
+        from app.main import _safe_equals
+        assert _safe_equals("한글비밀키", "한글비밀키") is True
+        assert _safe_equals("한글비밀키", "다른키") is False
 
         # 올바른 비밀번호 로그인 -> 세션 쿠키 발급
         assert client.post("/api/auth/login", json={"password": "pw1234"}).status_code == 200

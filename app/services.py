@@ -10,6 +10,7 @@ from typing import Awaitable, Callable
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, to_kst
@@ -148,34 +149,52 @@ def touch_member(
     profile_hash: str,
     now: datetime | None = None,
 ) -> Member:
-    """채팅 수신 시 해당 방 멤버의 마지막 활동 시간과 메시지 수 갱신"""
+    """채팅 수신 시 해당 방 멤버의 마지막 활동 시간과 메시지 수 갱신 (PostgreSQL 길이·동시성 방어)"""
     ts = now or utc_now()
+    r_name = (room_name or "").strip()[:120]
+    nick = (nickname or "").strip()[:120]
+    p_hash = (profile_hash or "").strip()[:128]
+
     member = db.scalar(
-        select(Member).where(Member.room_name == room_name, Member.nickname == nickname)
+        select(Member).where(Member.room_name == r_name, Member.nickname == nick)
     )
     if member is None:
         member = Member(
-            room_name=room_name,
-            nickname=nickname,
-            profile_hash=profile_hash,
+            room_name=r_name,
+            nickname=nick,
+            profile_hash=p_hash,
             last_active_at=ts,
             message_count=1,
             created_at=ts,
         )
         db.add(member)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            member = db.scalar(
+                select(Member).where(Member.room_name == r_name, Member.nickname == nick)
+            )
+            if member is not None:
+                member.last_active_at = ts
+                member.message_count += 1
+                if p_hash:
+                    member.profile_hash = p_hash
+                db.commit()
     else:
         member.last_active_at = ts
         member.message_count += 1
-        if profile_hash:
-            member.profile_hash = profile_hash
+        if p_hash:
+            member.profile_hash = p_hash
+        db.commit()
 
     # 등록된 관리자의 닉네임이 바뀌었다면 최신 닉네임 동기화
-    if profile_hash:
-        admin = db.scalar(select(AdminUser).where(AdminUser.profile_hash == profile_hash))
-        if admin is not None and admin.nickname != nickname:
-            admin.nickname = nickname
+    if p_hash:
+        admin = db.scalar(select(AdminUser).where(AdminUser.profile_hash == p_hash))
+        if admin is not None and admin.nickname != nick:
+            admin.nickname = nick
+            db.commit()
 
-    db.commit()
     return member
 
 
